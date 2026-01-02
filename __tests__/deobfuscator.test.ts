@@ -213,3 +213,8 @@ describe("ContinueStatement", () => {
     test('Tainted', test_ast('ContinueStatement/tainted_test'));
     test('Labeled Tainted', test_ast('ContinueStatement/tainted_label'));
 });
+describe("ForOfStatement", () => {
+    test('Untainted ForOfStatement', test_ast('ForOfStatement/untainted'));
+    test('Tainted ForOfStatement', test_ast('ForOfStatement/tainted'));
+    test('ContinueStatement in ForOfStatement', test_ast('ForOfStatement/continue'));
+});
