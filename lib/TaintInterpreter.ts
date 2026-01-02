@@ -2032,6 +2032,7 @@ export class TaintInterpreter {
             if (block_stmts.length === 0) {
                 return; // Empty loop - don't add anything to AST
             }
+
             const encapsulated_blocks = t.blockStatement(block_stmts);
             return this.append_ast(encapsulated_blocks);
         }
@@ -2311,13 +2312,88 @@ export class TaintInterpreter {
          *     await: boolean
          * }
          */
+        // Note: Need to test when `left` is of type LVal
         if (t.isForOfStatement(node)) {
             const iterable = this.eval(node.right, ctx) as TaintedLiteral;
 
-            // Tainted iterable - simplify in isolation
-            if (iterable.isTainted) {
+            // Untainted For-Of Loop - try iteration first
+            let block_stmts: t.Statement[] = [];
+            
+            const env_1 = new Environment(new Map(), ctx.environment, false, false, false);
+            const exec_ctx_1 = new ExecutionContext(this, env_1, 'ForOfStatement');
+            this.callstack.push(exec_ctx_1);
+
+            // Only iterate if iterable is not tainted
+            if (!iterable.isTainted) {
+                const iterator = iterable.value[Symbol.iterator]();
+                let iteration_result = iterator.next();
+
+                while (!iteration_result.done && !exec_ctx_1.environment.is_tainted()) {
+                    // Get the iteration value (might be a TaintedLiteral or plain value)
+                    // Note: .value is in reference to what is returned from .next(),
+                    //  not indexing a TL
+                    const iter_val = iteration_result.value as TaintedLiteral;
+
+                    // Remove parent environment to force local assignment
+                    const prev_parent = env_1.getParent();
+                    env_1.setParent(null);
+
+                    // Assign loop variable using AssignmentExpression (supports future LVal patterns)
+                    let left_side: t.LVal;
+                    if (t.isVariableDeclaration(node.left)) {
+                        const id = node.left.declarations[0].id as t.Identifier;
+                        left_side = id;
+                        // Declare & assign the variable in the **local** environment
+                        env_1.getLocalRecord().set(id.name, iter_val);
+                    } else {
+                        left_side = node.left as t.LVal;
+                        // For LVal, use AssignmentExpression pattern
+                        let assignment_value = get_repr(iter_val);
+
+                        const assignment = t.assignmentExpression('=', left_side, assignment_value);
+                        // Evaluate assignment to bind variable, but don't add to AST
+                        this.eval(assignment, exec_ctx_1);
+                    }
+
+                    // Set parent back
+                    env_1.setParent(prev_parent);
+
+                    // Evaluate body
+                    const evaluated_block = this.get_stmt_wrapper(
+                        this.eval,
+                        node.body,
+                        exec_ctx_1
+                    ) as t.BlockStatement | undefined;
+
+                    // Only push non-empty blocks
+                    if (evaluated_block) {
+                        block_stmts.push(evaluated_block);
+                    }
+
+                    if (exec_ctx_1 !== this.callstack[this.callstack.length - 1]) {
+                        // Context was popped - either break or continue
+                        if (this.flags.continue_target === exec_ctx_1) {
+                            // Continue targeting this loop: re-push context and continue loop
+                            this.flags.continue_target = null;
+                            this.callstack.push(exec_ctx_1);
+                        } else {
+                            // Break, return, or continue targeting outer loop: exit this loop
+                            break;
+                        }
+                    }
+
+                    iteration_result = iterator.next();
+                }
+            }
+
+            this.safe_pop_context(exec_ctx_1);
+
+            // Tainted For-Of Loop - check AFTER trying untainted
+            if (iterable.isTainted || exec_ctx_1.environment.is_tainted()) {
+                // We must update unchanged_variables through a first pass, then deobfuscate the code
                 const env = new Environment(new Map(), ctx.environment, true, false, false);
                 const exec_ctx = new ExecutionContext(this, env, 'ForOfStatement');
+
                 this.callstack.push(exec_ctx);
 
                 // Run body until idempotent
@@ -2338,7 +2414,7 @@ export class TaintInterpreter {
                         });
                     } else {
                         // LVal case - use AssignmentExpression
-                        const assignment = t.assignmentExpression('=', node.left as t.LVal, t.identifier('undefined'));
+                        const assignment = t.assignmentExpression('=', node.left as t.LVal, t.identifier('thisIdentifierWillNotBeFoundAndIsTainted'));
                         this.eval(assignment, exec_ctx);
                     }
 
@@ -2370,76 +2446,7 @@ export class TaintInterpreter {
                 return this.append_ast(for_of_stmt);
             }
 
-            // Untainted iterable - actually iterate using iterator protocol
-            const env_1 = new Environment(new Map(), ctx.environment, false, false, false);
-            const exec_ctx_1 = new ExecutionContext(this, env_1, 'ForOfStatement');
-            this.callstack.push(exec_ctx_1);
-
-            const iterator = iterable.value[Symbol.iterator]();
-            let block_stmts: t.Statement[] = [];
-
-            let iteration_result = iterator.next();
-            while (!iteration_result.done) {
-                // Get the iteration value (might be a TaintedLiteral or plain value)
-                const iter_val = iteration_result.value;
-
-                // Assign loop variable using AssignmentExpression (supports future LVal patterns)
-                let left_side: t.LVal;
-                if (t.isVariableDeclaration(node.left)) {
-                    const id = node.left.declarations[0].id as t.Identifier;
-                    left_side = id;
-                    // Declare the variable in the environment
-                    // Check if it's a TaintedLiteral or plain value
-                    if (typeof iter_val === 'object' && iter_val !== null && 'isTainted' in iter_val) {
-                        // It's a TaintedLiteral
-                        env_1.getLocalRecord().set(id.name, iter_val as TaintedLiteral);
-                    } else {
-                        // Plain value
-                        env_1.getLocalRecord().set(id.name, {
-                            value: iter_val,
-                            isTainted: false
-                        });
-                    }
-                } else {
-                    left_side = node.left as t.LVal;
-                    // For LVal, use AssignmentExpression pattern
-                    let assignment_value: t.Expression;
-                    if (typeof iter_val === 'object' && iter_val !== null && 'isTainted' in iter_val) {
-                        assignment_value = get_repr(iter_val as TaintedLiteral);
-                    } else {
-                        assignment_value = t.valueToNode(iter_val);
-                    }
-                    const assignment = t.assignmentExpression('=', left_side, assignment_value);
-                    // Evaluate assignment to bind variable, but don't add to AST
-                    this.eval(assignment, exec_ctx_1);
-                }
-
-                // Evaluate body
-                const evaluated_block = this.get_stmt_wrapper(
-                    this.eval,
-                    node.body,
-                    exec_ctx_1
-                ) as t.BlockStatement;
-
-                // Only push non-empty blocks
-                if (evaluated_block) {
-                    block_stmts.push(evaluated_block);
-                }
-
-                if (exec_ctx_1 !== this.callstack[this.callstack.length - 1]) {
-                    if (this.flags.continue_target === exec_ctx_1) {
-                        this.flags.continue_target = null;
-                        this.callstack.push(exec_ctx_1);
-                    } else {
-                        break;
-                    }
-                }
-
-                iteration_result = iterator.next();
-            }
-
-            this.safe_pop_context(exec_ctx_1);
-
+            // Not tainted - output unrolled blocks
             if (block_stmts.length === 0) {
                 return;
             }
