@@ -85,6 +85,7 @@ describe("WhileStatement", () => {
     test('Tainted Condition - External Read', test_ast('WhileStatement/taint_ext_read'));
     test('Tainted Condition - Block Simplification', test_ast('WhileStatement/taint_int'));
     test('False Loop', test_ast('WhileStatement/false_loop'));
+    test('Tainted Break', test_ast('WhileStatement/tainted_break'));
 });
 describe("DoWhileStatement", () => {
     test('Untainted Condition', test_ast('DoWhileStatement/untaint'));
@@ -93,6 +94,7 @@ describe("DoWhileStatement", () => {
     test('Tainted Condition - External Write 2', test_ast('DoWhileStatement/taint_ext_write_2'));
     test('Tainted Condition - External Read', test_ast('DoWhileStatement/taint_ext_read'));
     test('Tainted Condition - Block Simplification', test_ast('DoWhileStatement/taint_int'));
+    test('Tainted Break', test_ast('DoWhileStatement/tainted_break'));
 });
 describe("ForStatement", () => {
     test('Basic Untainted', test_ast('ForStatement/basic_untainted'));
@@ -110,6 +112,7 @@ describe("ForStatement", () => {
     test('Tainted - External Write', test_ast('ForStatement/taint_ext_write'));
     test('Tainted - External Write 2', test_ast('ForStatement/taint_ext_write_2'));
     test('Tainted - Block Simplification', test_ast('ForStatement/taint_int'));
+    test('Tainted Break', test_ast('ForStatement/tainted_break'));
 });
 describe("FunctionDeclaration", () => {
     test('Declaration', test_ast('FunctionDeclaration/FunctionDeclaration'));
