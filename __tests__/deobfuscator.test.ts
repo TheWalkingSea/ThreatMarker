@@ -217,4 +217,10 @@ describe("ForOfStatement", () => {
     test('Untainted ForOfStatement', test_ast('ForOfStatement/untainted'));
     test('Tainted ForOfStatement', test_ast('ForOfStatement/tainted'));
     test('ContinueStatement in ForOfStatement', test_ast('ForOfStatement/continue'));
+    test('BreakStatement in ForOfStatement', test_ast('ForOfStatement/break'));
+    test('Empty Body ForOfStatement', test_ast('ForOfStatement/empty_body'));
+    test('Nested ForOfStatement', test_ast('ForOfStatement/nested'));
+    test('Tainted Break in ForOfStatement', test_ast('ForOfStatement/tainted_break'));
+    test('Empty Array ForOfStatement', test_ast('ForOfStatement/empty_array'));
+    test('Labeled Break in ForOfStatement', test_ast('ForOfStatement/labeled_break'));
 });
