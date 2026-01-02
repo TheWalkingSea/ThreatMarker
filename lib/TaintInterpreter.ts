@@ -2476,6 +2476,11 @@ export class TaintInterpreter {
             }
         }
 
+        /**
+         * {
+         *     properties: Array<ObjectMethod | ObjectProperty | SpreadElement>;
+         * }
+         */
         if (t.isObjectExpression(node)) {
             const obj = {}; // The literal representation
             let properties: Array<t.ObjectMethod | t.ObjectProperty | t.SpreadElement> = []; // The AST representation
