@@ -37,6 +37,11 @@ export class TaintInterpreter {
      * @returns {void | t.Node} - void if appended to AST; returns the node instead if return_stmt_flag is set
      */
     private append_ast(stmt: t.Node): void | t.Node {
+        // Filter out empty BlockStatements
+        if (t.isBlockStatement(stmt) && stmt.body.length === 0) {
+            return undefined;
+        }
+
         if (this.return_stmt_flag) return stmt;
 
         this.ast.push(stmt);
@@ -1789,6 +1794,11 @@ export class TaintInterpreter {
                 this.callstack.pop();
             }
 
+            // If body is empty, don't add labeled statement
+            if (!body) {
+                return;
+            }
+
             // AST Phase
             const labeled_stmt = t.labeledStatement(
                 t.identifier(label),
@@ -1948,8 +1958,12 @@ export class TaintInterpreter {
                     this.eval,
                     node.body,
                     exec_ctx_1
-                ) as t.BlockStatement;
-                block_stmts.push(evaluated_block);
+                ) as t.BlockStatement | undefined;
+
+                // Only push non-empty blocks
+                if (evaluated_block) {
+                    block_stmts.push(evaluated_block);
+                }
 
                 if (exec_ctx_1 !== this.callstack[this.callstack.length - 1]) {
                     // Context was popped - either break or continue
@@ -2040,8 +2054,12 @@ export class TaintInterpreter {
                     this.eval,
                     node.body,
                     exec_ctx_1
-                ) as t.BlockStatement;
-                block_stmts.push(evaluated_block);
+                ) as t.BlockStatement | undefined;
+
+                // Only push non-empty blocks
+                if (evaluated_block) {
+                    block_stmts.push(evaluated_block);
+                }
 
                 if (exec_ctx_1 !== this.callstack[this.callstack.length - 1]) {
                     // Context was popped - either break or continue
@@ -2150,11 +2168,11 @@ export class TaintInterpreter {
             while (!test.isTainted && !exec_ctx_1.environment.is_tainted() && test.value) {
 
                 // Evaluate Block
-                const evaluated_block = this.get_stmt_wrapper(
+                let evaluated_block = this.get_stmt_wrapper(
                     this.eval,
                     node.body,
                     exec_ctx_1
-                ) as t.BlockStatement;
+                ) as t.BlockStatement | undefined;
 
                 // Check if return/break/continue statement popped the context
                 if (exec_ctx_1 !== this.callstack[this.callstack.length - 1]) {
@@ -2164,7 +2182,9 @@ export class TaintInterpreter {
                         this.callstack.push(exec_ctx_1);
                     } else {
                         // Break, return, or continue targeting outer loop: exit this loop
-                        block_stmts.push(evaluated_block);
+                        if (evaluated_block) {
+                            block_stmts.push(evaluated_block);
+                        }
                         break;
                     }
                 }
@@ -2176,11 +2196,19 @@ export class TaintInterpreter {
                     const update_expr = this.eval(node.update, exec_ctx_1) as TaintedLiteral;
                     this.return_stmt_flag = initial_return_stmt_flag;
 
+                    // If block is empty, create a new one for the update
+                    if (!evaluated_block) {
+                        evaluated_block = t.blockStatement([]);
+                    }
+
                     // Add update as expression statement to the block
                     evaluated_block.body.push(t.expressionStatement(get_repr(update_expr)));
                 }
 
-                block_stmts.push(evaluated_block);
+                // Only push non-empty blocks
+                if (evaluated_block) {
+                    block_stmts.push(evaluated_block);
+                }
 
                 // Re-evaluate test
                 if (node.test) {
