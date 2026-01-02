@@ -1,5 +1,6 @@
 var a = [1, 2, 3];
 var b = 0;
+var c = 4;
 
 for (let c of a) {
     c;
@@ -8,3 +9,4 @@ for (let c of a) {
 
 a;
 b;
+c;
