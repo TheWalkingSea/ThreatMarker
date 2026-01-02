@@ -1815,7 +1815,7 @@ export class TaintInterpreter {
          * }
          */
         if (t.isBreakStatement(node)) {
-            const BREAKABLE_ENVIRONMENTS = ['ForInStatement', 'SwitchCase', 'SwitchStatement', 'ForStatement', 'DoWhileStatement', 'WhileStatement', 'LabeledStatement']
+            const BREAKABLE_ENVIRONMENTS = ['ForOfStatement', 'ForInStatement', 'SwitchCase', 'SwitchStatement', 'ForStatement', 'DoWhileStatement', 'WhileStatement', 'LabeledStatement']
             
             // 1. Find loop's ExecutionContext being broken out of
             let label = node.label?.name;
@@ -1869,7 +1869,7 @@ export class TaintInterpreter {
         }
 
         if (t.isContinueStatement(node)) {
-            const CONTINUABLE_ENVIRONMENTS = ['ForInStatement', 'ForStatement', 'DoWhileStatement', 'WhileStatement', 'LabeledStatement']
+            const CONTINUABLE_ENVIRONMENTS = ['ForOfStatement', 'ForInStatement', 'ForStatement', 'DoWhileStatement', 'WhileStatement', 'LabeledStatement']
 
             // 1. Find loop's ExecutionContext being continued
             let label = node.label?.name;
