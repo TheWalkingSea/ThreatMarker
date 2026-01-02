@@ -2037,6 +2037,12 @@ export class TaintInterpreter {
             return this.append_ast(encapsulated_blocks);
         }
 
+        /**
+         * {
+         *     test: Expression;
+         *     body: Statement;
+         * }
+         */
         if (t.isDoWhileStatement(node)) {
             // Execute do-while loop - body executes at least once before test
 
@@ -2131,7 +2137,14 @@ export class TaintInterpreter {
             const encapsulated_blocks = t.blockStatement(block_stmts);
             return this.append_ast(encapsulated_blocks);
         }
-
+        /**
+         * {
+         *     init?: VariableDeclaration | Expression | null;
+         *     test?: Expression | null;
+         *     update?: Expression | null;
+         *     body: Statement;
+         * }
+         */
         if (t.isForStatement(node)) {
             // Execute for loop: for (init; test; update) body
 
@@ -2460,7 +2473,9 @@ export class TaintInterpreter {
          *     elements: Array<null | Expression | SpreadElement>
          * }
          */
-        // TODO: Taint is NOT assumed for all lists, but is not always the case.
+        // TODO: 
+        // - Taint is NOT assumed for all lists, but is not always the case.
+        // - Need to implement SpreadElement
         if (t.isArrayExpression(node)) {
             let element_list: Array<TaintedLiteral> = [];
             for (const element of node.elements) {
