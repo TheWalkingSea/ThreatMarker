@@ -28,6 +28,14 @@ export class Environment {
         return this.record;
     }
 
+    getParent(): Environment | null {
+        return this.parent;
+    }
+
+    setParent(parent: Environment | null): void {
+        this.parent = parent;
+    }
+
     is_tainted(): Boolean {
         return this.taint_parent_writes;
     }
