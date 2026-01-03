@@ -23,9 +23,6 @@ export class TaintInterpreter {
         }; // Used for Function Runners; saves the state of the return value
 
         this.flags = {
-            'IfStatement': {
-                'taint_else_block': false,
-            },
             'error_state': t.blockStatement([]), // Temporarily save program state here before throwing an error - Used for Try-Except blocks
             'continue_target': null as ExecutionContext | null // Track which loop/label the continue targets
         }
