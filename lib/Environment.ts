@@ -26,14 +26,16 @@ export class Environment {
         this.taint_parent_reads = taint_parent_reads; // For function blocks, any reads outside of Environment is auto tainted
         this.ignore_reference_exception = ignore_reference_exception; // For function blocks running in isolation, any parent references that are undefined are ignored
 
-        // capture_parent_writes will capture ANY parent writes and write to a shadow map instead of the actual record
-        // only works if taint_parent_writes is true
+        // --------------- Capture Parent Writes ---------------
+        // This feature is used in IfStatement and SwitchStatement to capture any parent writes to a shadow map instead
+        // of parent records.
+        // Note: only works if taint_parent_writes is true
         this.capture_parent_writes = capture_parent_writes; // For capturing writes to parent in a separate record
         this.captured_writes = new Map(); // Stores writes when capture_parent_writes is true
 
-        // !(this.capture_parent_writes && this.taint_parent_writes)
-        if (!this.capture_parent_writes || !this.taint_parent_writes) {
-            throw new DeobfuscatorException(`Invalid Environment Configuration: Initialized with this.capture_parent_writes = ${this.capture_parent_writes}, this.taint_parent_writes = ${this.taint_parent_writes}.`)
+        // capture_parent_writes requires taint_parent_writes to be true
+        if (this.capture_parent_writes && !this.taint_parent_writes) {
+            throw new DeobfuscatorException(`Invalid Environment Configuration: capture_parent_writes requires taint_parent_writes to be true. Initialized with capture_parent_writes = ${this.capture_parent_writes}, taint_parent_writes = ${this.taint_parent_writes}.`)
         }
     }
 
