@@ -98,7 +98,6 @@ export class TaintInterpreter {
         isolatedCtx.environment.getLocalRecord().forEach((value: TaintedLiteral, key: string, _) => {
             // Due to the assumption all definitions use var, all variables defined in the inner block will leak into the outer block
             
-            ctx.environment.declare(key);
             ctx.environment.assign(key, {
                 node: t.identifier(key),
                 isTainted: true
@@ -1025,22 +1024,24 @@ export class TaintInterpreter {
                 const alternate_captured = alternate ? new Map(alternate_env.getCapturedWrites()) : new Map();
                 const alternate_locals = alternate ? new Map(alternate_env.getLocalRecord()) : new Map();
 
-                // Propagate local variable declarations as tainted
-                consequent_locals.forEach((_value, key) => {
-                    ctx.environment.assign(key, {
-                        node: t.identifier(key),
-                        isTainted: true
-                    });
-                });
+                // Legacy Code: This code has been omitted due to hoisting, which effectively resolves this problem
+                //  However, it has been kept as legacy code for potential edge cases
+                // Propagate local variable declarations as tainted since they are only defined in the local context
+                // consequent_locals.forEach((_value, key) => {
+                //     ctx.environment.assign(key, {
+                //         node: t.identifier(key),
+                //         isTainted: true
+                //     });
+                // });
 
-                alternate_locals.forEach((_value, key) => {
-                    if (!consequent_locals.has(key)) {
-                        ctx.environment.assign(key, {
-                            node: t.identifier(key),
-                            isTainted: true
-                        });
-                    }
-                });
+                // alternate_locals.forEach((_value, key) => {
+                //     if (!consequent_locals.has(key)) {
+                //         ctx.environment.assign(key, {
+                //             node: t.identifier(key),
+                //             isTainted: true
+                //         });
+                //     }
+                // });
 
                 // Merge and propagate captured parent writes
                 const merged_writes = mergeConditionalBranchWrites(consequent_captured, alternate_captured);
@@ -2511,13 +2512,10 @@ export class TaintInterpreter {
                     env.getLocalRecord().clear();
 
                     // Re-declare/assign the loop variable as tainted after clearing
-                    // Temporarily set parent to null to prevent **leaking to outer scope**
-                    const saved_parent = env.getParent();
-                    env.setParent(null);
 
                     if (t.isVariableDeclaration(node.left)) {
                         const id = (node.left.declarations[0].id as t.Identifier).name;
-                        env.getLocalRecord().set(id, {
+                        env.assign(id, {
                             node: t.identifier(id),
                             isTainted: true
                         });
@@ -2526,9 +2524,6 @@ export class TaintInterpreter {
                         const assignment = t.assignmentExpression('=', node.left as t.LVal, t.identifier('thisIdentifierWillNotBeFoundAndIsTainted'));
                         this.eval(assignment, exec_ctx);
                     }
-
-                    // Restore parent
-                    env.setParent(saved_parent);
 
                     const initial_return_stmt_flag = this.return_stmt_flag;
                     this.return_stmt_flag = true;
