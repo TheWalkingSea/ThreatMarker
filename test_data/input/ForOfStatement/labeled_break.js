@@ -3,9 +3,9 @@ var b = [4, 5, 6];
 var sum = 0;
 
 outer: 
-for (let i of a) {
+for (var i of a) {
     i;
-    for (let j of b) {
+    for (var j of b) {
         j;
         if (i + j == 7) {
             break outer;

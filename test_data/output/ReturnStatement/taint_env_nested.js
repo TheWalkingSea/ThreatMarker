@@ -45,4 +45,6 @@ function foo() {
 3;
 foo();
 c;
-d;
+
+// This is due to hoisting
+3;

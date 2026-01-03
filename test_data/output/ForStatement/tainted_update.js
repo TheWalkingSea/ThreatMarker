@@ -27,4 +27,4 @@ var tainted = document;
         tainted++;
     }
 }
-i;
+5;

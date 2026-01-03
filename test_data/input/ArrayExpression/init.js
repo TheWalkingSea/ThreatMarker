@@ -1,5 +1,5 @@
-let b = 3;
+var b = 3;
 
-let a = [1, 2, b];
+var a = [1, 2, b];
 
 a;

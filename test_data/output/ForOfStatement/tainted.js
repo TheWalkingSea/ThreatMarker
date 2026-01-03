@@ -1,7 +1,7 @@
 var b = 0;
-let c = 2;
+var c = 2;
 
-for (let c of tainted) {
+for (var c of tainted) {
     c;
     b++;
 }
