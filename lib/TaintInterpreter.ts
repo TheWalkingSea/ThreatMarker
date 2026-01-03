@@ -1952,8 +1952,8 @@ export class TaintInterpreter {
             if (typeof break_exec_ctx === 'undefined') {
                 throw new ReferenceException(`LabelStatement: ${label}`);
             }
-
-            if (!ctx.environment.is_tainted_environment(break_exec_ctx.environment)) { // Non-tainted Environment
+            
+            if (!ctx.environment.is_tainted_environment(break_exec_ctx.environment.getParent())) { // Non-tainted Environment
                 if (label) { // Keep removing environments until label is hit
                     while ((this.callstack.pop() as ExecutionContext)?.name !== label) {
                         if (this.callstack.length === 0) {
@@ -2010,7 +2010,7 @@ export class TaintInterpreter {
                 throw new ReferenceException(`LabelStatement: ${label}`);
             }
 
-            if (!ctx.environment.is_tainted_environment(continue_exec_ctx.environment)) { // Non-tainted Environment
+            if (!ctx.environment.is_tainted_environment(continue_exec_ctx.environment.getParent())) { // Non-tainted Environment
                 // Set target to the actual loop to continue
                 this.flags.continue_target = continue_exec_ctx;
 
@@ -2094,13 +2094,13 @@ export class TaintInterpreter {
                 const env = new Environment(new Map(), ctx.environment, true, false, true);
                 const exec_ctx = new ExecutionContext(this, env, 'WhileStatement');
 
-                this.callstack.push(exec_ctx);
-
                 // Run block in isolation until the function is idempotent
                 // This is because a variable may be write-tainted when referenced previously (and not tainted previously)
                 let body: t.BlockStatement;
                 let test_stmt: TaintedLiteral;
                 while (true) {
+                    this.callstack.push(exec_ctx);
+
                     // Clear local environment to prevent infinite loops from persisting local values
                     env.getLocalRecord().clear();
 
@@ -2109,6 +2109,9 @@ export class TaintInterpreter {
 
                     const newbody = this.eval(node.body, exec_ctx) as t.BlockStatement;
                     this.return_stmt_flag = initial_return_stmt_flag;
+
+                    // Remove ExecutionContext
+                    this.safe_pop_context(exec_ctx);
 
                     // Evaluate test in parent context to avoid finding locally-stored variables
                     const new_test_stmt = this.eval(node.test, ctx) as TaintedLiteral;
@@ -2121,9 +2124,6 @@ export class TaintInterpreter {
                     body = newbody;
                     test_stmt = new_test_stmt;
                 }
-
-                // Remove ExecutionContext
-                this.safe_pop_context(exec_ctx);
 
 
                 const while_stmt = t.whileStatement(
@@ -2193,13 +2193,13 @@ export class TaintInterpreter {
                 const env = new Environment(new Map(), ctx.environment, true, false, true);
                 const exec_ctx = new ExecutionContext(this, env, 'DoWhileStatement');
 
-                this.callstack.push(exec_ctx);
-
                 // Run block in isolation until the function is idempotent
                 // This is because a variable may be write-tainted when referenced previously (and not tainted previously)
                 let body: t.BlockStatement;
                 let test_stmt: TaintedLiteral;
                 while (true) {
+                    this.callstack.push(exec_ctx);
+
                     // Clear local environment to prevent infinite loops from persisting local values
                     env.getLocalRecord().clear();
 
@@ -2208,6 +2208,9 @@ export class TaintInterpreter {
 
                     const newbody = this.eval(node.body, exec_ctx) as t.BlockStatement;
                     this.return_stmt_flag = initial_return_stmt_flag;
+
+                    // Remove ExecutionContext
+                    this.safe_pop_context(exec_ctx);
 
                     // Evaluate test in parent context to avoid finding locally-stored variables
                     const new_test_stmt = this.eval(node.test, ctx) as TaintedLiteral;
@@ -2220,9 +2223,6 @@ export class TaintInterpreter {
                     body = newbody;
                     test_stmt = new_test_stmt;
                 }
-
-                // Remove ExecutionContext
-                this.safe_pop_context(exec_ctx);
 
                 const do_while_stmt = t.doWhileStatement(
                     get_repr(test_stmt),
@@ -2337,8 +2337,6 @@ export class TaintInterpreter {
                 const env = new Environment(new Map(), ctx.environment, true, false, true);
                 const exec_ctx = new ExecutionContext(this, env, 'ForStatement');
 
-                this.callstack.push(exec_ctx);
-
                 // Execute init in parent context so variables are accessible outside the loop
                 let init_stmt: t.VariableDeclaration | t.Expression | null = null;
                 if (node.init) {
@@ -2363,6 +2361,8 @@ export class TaintInterpreter {
                 let test_stmt: TaintedLiteral | undefined;
                 let update_stmt: t.Expression | null = null;
                 while (true) {
+                    this.callstack.push(exec_ctx);
+
                     // Clear local environment to prevent infinite loops from persisting local values
                     env.getLocalRecord().clear();
 
@@ -2374,6 +2374,10 @@ export class TaintInterpreter {
 
                     const new_test_stmt = node.test ? this.eval(node.test, ctx) as TaintedLiteral : { value: true, isTainted: false };
                     const new_update_stmt = node.update ? this.eval(node.update, exec_ctx) as TaintedLiteral : null;
+
+                    // Remove ExecutionContext
+                    this.safe_pop_context(exec_ctx);
+                    
 
                     // Check idempotency
                     // @ts-ignore
@@ -2388,9 +2392,6 @@ export class TaintInterpreter {
                     test_stmt = new_test_stmt;
                     update_stmt = new_update_stmt ? get_repr(new_update_stmt) : null;
                 }
-
-                // Remove ExecutionContext
-                this.safe_pop_context(exec_ctx);
 
                 const for_stmt = t.forStatement(
                     init_stmt,
@@ -2491,11 +2492,11 @@ export class TaintInterpreter {
                 const env = new Environment(new Map(), ctx.environment, true, false, true);
                 const exec_ctx = new ExecutionContext(this, env, 'ForOfStatement');
 
-                this.callstack.push(exec_ctx);
-
                 // Run body until idempotent
                 let body: t.Statement | undefined;
                 while (true) {
+                    this.callstack.push(exec_ctx);
+
                     env.getLocalRecord().clear();
 
                     // Re-declare/assign the loop variable as tainted after clearing
@@ -2524,9 +2525,9 @@ export class TaintInterpreter {
                         break;
                     }
                     body = newbody;
-                }
 
-                this.safe_pop_context(exec_ctx);
+                    this.safe_pop_context(exec_ctx);
+                }
 
                 const for_of_stmt = t.forOfStatement(
                     node.left,
@@ -2889,6 +2890,227 @@ export class TaintInterpreter {
                 value: obj,
                 isTainted: false
             };
+        }
+
+        /**
+         * SwitchStatement: {
+         *     discriminant: Expression,
+         *     cases: Array<SwitchCase>
+         * }
+         *
+         * SwitchCase: {
+         *     test?: Expression | null,
+         *     consequent: Array<Statement>
+         * }
+         */
+        if (t.isSwitchStatement(node)) {
+            const discriminant_tl = this.eval(node.discriminant, ctx) as TaintedLiteral;
+
+            // List of executed statements
+            // - Only added in either tainted or untainted case, not both
+            let executed_stmts: t.Statement[] = [];
+
+            let has_tainted_case = false;
+            let tainted_index;
+            // Only try to execute if discriminant is not tainted
+            if (!discriminant_tl.isTainted) {
+                // Untainted Switch - try execution first
+                const env_1 = new Environment(new Map(), ctx.environment, false, false, false);
+                // While SwitchStatement is the appropriate context name,
+                //  we use the same execution context for SwitchCase later
+                const exec_ctx_1 = new ExecutionContext(this, env_1, 'SwitchCase');
+
+                this.callstack.push(exec_ctx_1);
+
+                let match_index;
+                let default_case_index;
+                for (let i = 0; i < node.cases.length; i++) {
+                    const currcase = node.cases[i];
+                    // Evaluate case test
+                    if (currcase.test === null) {
+                        // Default case - matches if no other case matched
+                        if (default_case_index) {
+                            throw new Error("There can only exist one default SwitchCase. Multiple default SwitchCases detected.");
+                        }
+                        default_case_index = i;
+                    } else {
+                        // Note: currcase.test cannot be undefined, only null
+                        const test_tl = this.eval(currcase.test as t.Expression, ctx) as TaintedLiteral;
+                        if (test_tl.isTainted) {
+                            has_tainted_case = true;
+                            tainted_index = i;
+                            break;
+                        }
+                        if (test_tl.value === discriminant_tl.value) {
+                            match_index = i;
+                        }
+                    }
+                }
+
+                if (match_index === undefined && !has_tainted_case) {
+                    match_index = default_case_index;
+                }
+
+                // Still undefined -> simply return
+                if (match_index === undefined && !has_tainted_case) {
+                    return;
+                }
+
+
+                if (match_index !== undefined) {
+                    // Execute consequent statements
+                    // We will execute every case after from match_index
+                    LabelStatement:
+                    for (let i = match_index; i < node.cases.length; i++) {
+                        const match = node.cases[i];
+                        const curr_executed_stmts: t.Statement[] = [];
+
+                        for (let stmt of match.consequent) {
+                            const evaluated_stmt = this.eval_as_stmt(
+                                stmt,
+                                exec_ctx_1
+                            ) as t.Statement;
+
+                            if (evaluated_stmt) {
+                                curr_executed_stmts.push(evaluated_stmt);
+                            }
+
+                            // Check if break occurred
+                            if (exec_ctx_1 !== this.callstack[this.callstack.length - 1]) {
+                                if (curr_executed_stmts.length > 0) {
+                                    executed_stmts.push(
+                                        t.blockStatement(curr_executed_stmts)
+                                    );
+                                }
+                                break LabelStatement;
+                            }
+                        }
+                        if (curr_executed_stmts.length > 0) {
+                            executed_stmts.push(
+                                t.blockStatement(curr_executed_stmts)
+                            );
+                        }
+                    }
+                }
+                
+                this.safe_pop_context(exec_ctx_1);
+            }
+
+            if (has_tainted_case) {
+                // We can cut off any items before the tainted case
+                node.cases.splice(0, tainted_index);
+            }
+
+            // Tainted SwitchStatement - check AFTER trying untainted
+            if (discriminant_tl.isTainted || has_tainted_case) {
+                // Evaluate all cases with capture_parent_writes to collect writes independently
+                let cases: t.SwitchCase[] = [];
+                let all_captured_writes: Map<string, TaintedLiteral>[] = [];
+
+                let initial_record: Map<string, TaintedLiteral> | null = new Map();
+
+                for (let i = 0; i < node.cases.length; i++) {
+                    const currcase = node.cases[i];
+
+                    let case_test: t.Expression | null = null;
+                    if (currcase.test !== null) {
+                        const test_tl = this.eval(currcase.test as t.Expression, ctx) as TaintedLiteral;
+                        case_test = get_repr(test_tl);
+                    }
+
+                    // Evaluate each case's consequent with capture_parent_writes enabled
+                    const case_env = new Environment(new Map(), ctx.environment, true, false, false, true);
+                    const case_exec_ctx = new ExecutionContext(this, case_env, 'SwitchCase');
+
+                    // Run consequent until idempotent
+                    let consequent: t.Statement[] = [];
+                    let prev_consequent: t.Statement[] | undefined;
+
+                    while (true) {
+                        this.callstack.push(case_exec_ctx);
+
+                        case_env.getLocalRecord().clear();
+                        // Restore initial record from previous case's fall-through
+                        if (initial_record) {
+                            // Don't set directly, we do not want to set by reference
+                            initial_record.forEach((value, key) => {
+                                case_env.getLocalRecord().set(key, value);
+                            });
+                        }
+
+                        consequent = [];
+                        let is_break = false;
+
+                        for (let stmt of currcase.consequent) {
+                            const initial_return_stmt_flag = this.return_stmt_flag;
+                            this.return_stmt_flag = true;
+
+                            const evaluated_stmt = this.eval(stmt, case_exec_ctx) as t.Statement;
+                            this.return_stmt_flag = initial_return_stmt_flag;
+
+                            if (evaluated_stmt) {
+                                consequent.push(evaluated_stmt);
+                            }
+
+                            if (this.callstack[this.callstack.length - 1] !== case_exec_ctx) { // Used for functions, loops
+                                is_break = true;
+                                break; // No longer in context - Break out of block
+                            }
+                        }
+
+                        // Check idempotency
+                        // @ts-ignore
+                        if (prev_consequent && t.isNodesEquivalent(
+                            t.blockStatement(prev_consequent), 
+                            t.blockStatement(consequent))
+                        ) {
+                            // Set initial record to empty
+                            initial_record = new Map();
+                            if (!is_break) {
+                                // If not broken out of, we must copy all items from the shadowed record
+                                //  into the initial_record as tainted
+                                case_env.getCapturedWrites().forEach((_: TaintedLiteral, key: string, __) => {
+                                    (initial_record as Map<string, TaintedLiteral>).set(key, {
+                                        node: t.identifier(key),
+                                        isTainted: true
+                                    })
+                                });
+                            }
+                            break;
+                        }
+                        prev_consequent = consequent;
+
+                        this.safe_pop_context(case_exec_ctx);
+                    }
+
+
+                    // Store captured writes from this case
+                    all_captured_writes.push(new Map(case_env.getCapturedWrites()));
+
+                    cases.push(t.switchCase(case_test, consequent));
+                }
+
+                // Merge all captured writes from all cases using the same merge function as IfStatement
+                const merged_writes = mergeConditionalBranchWrites(...all_captured_writes);
+                merged_writes.forEach((value, key) => {
+                    ctx.environment.assign(key, value);
+                });
+
+                const switch_stmt = t.switchStatement(
+                    get_repr(discriminant_tl),
+                    cases
+                );
+
+                return this.append_ast(switch_stmt);
+            }
+
+            // Removes empty stmts
+            if (executed_stmts.length === 0) {
+                return;
+            }
+
+            const encapsulated_block = t.blockStatement(executed_stmts);
+            return this.append_ast(encapsulated_block);
         }
         
         throw new NotImplementedException(node.type)
