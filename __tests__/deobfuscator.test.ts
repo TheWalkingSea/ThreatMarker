@@ -237,3 +237,10 @@ describe("ForOfStatement", () => {
     test('Untainted - Hoisting Test', test_ast('ForOfStatement/untainted_multivardecl'));
     test('Tainted Var Declaration', test_ast('ForOfStatement/tainted_vardecl'));
 });
+describe("SwitchStatement", () => {
+    test('Untainted', test_ast('SwitchStatement/untainted'));
+    test('Untainted Default', test_ast('SwitchStatement/untainted_default'));
+    test('No Match', test_ast('SwitchStatement/nomatch'));
+    test('Tainted SwitchCase', test_ast('SwitchStatement/tainted_switchcase'));
+    test('Tainted Read', test_ast('SwitchStatement/tainted_read'));
+});
