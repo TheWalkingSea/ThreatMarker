@@ -148,7 +148,69 @@ export class TaintInterpreter {
             }
     }
 
-    /** 
+    /**
+     * Collects all hoisted variable declarations from a block of code
+     * In JavaScript, var declarations are hoisted to the top of their scope (function or global)
+     * This method scans through statements and collects var declarations, excluding nested functions
+     * @param {t.Statement[]} statements - Array of statements to scan
+     * @returns {Set<string>} - Set of variable names that should be hoisted
+     */
+    private collectHoistedVars(statements: t.Statement[]): Set<string> {
+        const hoistedVars = new Set<string>();
+
+        const traverse = (n: t.Node) => {
+            // Don't traverse into nested functions - they have their own scope
+            if (t.isFunctionDeclaration(n) || t.isFunctionExpression(n)) {
+                return;
+            }
+
+            // Collect var declarations
+            if (t.isVariableDeclaration(n) && n.kind === 'var') {
+                for (const declarator of n.declarations) {
+                    if (t.isIdentifier(declarator.id)) {
+                        hoistedVars.add(declarator.id.name);
+                    }
+                }
+            }
+
+            // Recursively traverse all child nodes
+            if (t.isBlockStatement(n)) {
+                n.body.forEach(traverse);
+            } else if (t.isIfStatement(n)) {
+                traverse(n.consequent);
+                if (n.alternate) traverse(n.alternate);
+            } else if (t.isWhileStatement(n) || t.isDoWhileStatement(n)) {
+                traverse(n.body);
+            } else if (t.isForStatement(n)) {
+                if (n.init) traverse(n.init);
+                traverse(n.body);
+            } else if (t.isForOfStatement(n) || t.isForInStatement(n)) {
+                if (t.isVariableDeclaration(n.left)) traverse(n.left);
+                traverse(n.body);
+            } else if (t.isTryStatement(n)) {
+                traverse(n.block);
+                if (n.handler) traverse(n.handler.body);
+                if (n.finalizer) traverse(n.finalizer);
+            } else if (t.isSwitchStatement(n)) {
+                n.cases.forEach(c => c.consequent.forEach(traverse));
+            } else if (t.isLabeledStatement(n)) {
+                traverse(n.body);
+            } else if (t.isWithStatement(n)) {
+                traverse(n.body);
+            } else if (t.isExpressionStatement(n)) {
+                // Expression statements don't contain var declarations
+                return;
+            } else if (t.isReturnStatement(n) || t.isBreakStatement(n) || t.isContinueStatement(n) || t.isThrowStatement(n)) {
+                // Control flow statements don't contain var declarations
+                return;
+            }
+        };
+
+        statements.forEach(traverse);
+        return hoistedVars;
+    }
+
+    /**
      * Evaluates a node recursively; main entry point of the TaintInterpreter
      * @param {t.Node} node - The node being executed
      * @param {ExecutionContext} ctx - The context in which the node is being executed in
