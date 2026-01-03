@@ -5,6 +5,8 @@ while (a < 3) {
     a;
     if (document) {
         break;
+
+        b;
     }
     b++;
     a++;

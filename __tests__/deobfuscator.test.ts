@@ -85,11 +85,13 @@ describe("ConditionalExpression", () => {
 describe("WhileStatement", () => {
     test('Untainted Condition', test_ast('WhileStatement/untaint'));
     test('Tainted Condition - External Write', test_ast('WhileStatement/taint_ext_write'));
-    test('Tainted Condition - External Write 2', test_ast('WhileStatement/taint_ext_write_2'));
+    test('Tainted Condition - External Write 2', test_ast('WhileStatement/taint_ext_write_ii'));
     test('Tainted Condition - External Read', test_ast('WhileStatement/taint_ext_read'));
     test('Tainted Condition - Block Simplification', test_ast('WhileStatement/taint_int'));
     test('False Loop', test_ast('WhileStatement/false_loop'));
     test('Tainted Break', test_ast('WhileStatement/tainted_break'));
+    test('Tainted Break II', test_ast('WhileStatement/tainted_break_ii'));
+    test('Tainted Break Nested', test_ast('WhileStatement/tainted_break_nested'));
     test('Tainted Var Declaration', test_ast('WhileStatement/tainted_vardecl'));
 });
 describe("DoWhileStatement", () => {
