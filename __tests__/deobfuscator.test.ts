@@ -75,6 +75,7 @@ describe("IfStatement", () => {
 });
 describe("ConditionalExpression", () => {
     test('Tainted Test', test_ast('ConditionalExpression/tainted'));
+    test('Tainted Test II', test_ast('ConditionalExpression/tainted_ii'));
     test('Tainted Condition - External Write', test_ast('ConditionalExpression/tainted_ext_write'));
     test('Untainted Condition (false)', test_ast('ConditionalExpression/untaint_false'));
     test('Untainted Condition (true)', test_ast('ConditionalExpression/untaint_true'));
