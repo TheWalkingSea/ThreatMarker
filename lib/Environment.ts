@@ -2,16 +2,51 @@ import { ReferenceException } from "./ReferenceException";
 import { DeclarationException } from "./DeclarationException";
 import * as t from '@babel/types';
 import { DeobfuscatorException } from "./DeobfuscatorException";
+
+/**
+ * Represents a variable scope environment with taint tracking capabilities.
+ *
+ * Manages variable storage in a parent-linked chain for scope resolution,
+ * with special modes for handling tainted control flow and function isolation.
+ */
 export class Environment {
 
+    /** Local variable bindings for this scope */
     private record: Map<string, TaintedLiteral>;
+
+    /** Parent environment in the scope chain, or null if this is the global scope */
     private parent: Environment | null;
+
+    /** When true, writes to parent scope variables are automatically tainted */
     taint_parent_writes: boolean;
+
+    /** When true, reads from parent scope variables return tainted identifiers */
     taint_parent_reads: boolean;
+
+    /** When true, undefined variable references create tainted declarations instead of throwing errors */
     private ignore_reference_exception: boolean
+
+    /** When true (requires taint_parent_writes), captures parent writes to a shadow map instead of modifying parent */
     private capture_parent_writes: boolean;
+
+    /** Shadow map storing captured parent writes when capture_parent_writes is enabled */
     private captured_writes: Map<string, TaintedLiteral>;
 
+    /**
+     * Creates a new Environment for managing variable scope and taint tracking.
+     *
+     * @param record - Initial local variable bindings (default: empty Map)
+     * @param parent - Parent environment in scope chain (default: null for global scope)
+     * @param taint_parent_writes - Auto-taint writes to parent variables (default: false)
+     *        Used in ambiguous control flow (if/while with tainted conditions)
+     * @param taint_parent_reads - Return tainted identifiers for parent reads (default: false)
+     *        Used for function isolation during AST simplification
+     * @param ignore_reference_exception - Create tainted declarations for undefined vars (default: false)
+     *        Used for function isolation when parent scope may not be fully available
+     * @param capture_parent_writes - Capture parent writes to shadow map (default: false)
+     *        Used in IfStatement/SwitchStatement to merge conditional branch writes
+     *        Requires taint_parent_writes = true
+     */
     constructor(
         record = new Map(),
         parent: Environment | null = null,
@@ -40,34 +75,70 @@ export class Environment {
     }
 
 
+    /**
+     * Gets the local variable bindings for this scope only (not parent scopes).
+     * @returns Map of variable names to their TaintedLiteral values
+     */
     getLocalRecord(): Map<string, TaintedLiteral> {
         return this.record;
     }
 
+    /**
+     * Sets the local variable bindings for this scope.
+     * @param record - New Map of variable bindings to use
+     */
     setLocalRecord(record: Map<string, TaintedLiteral>): void {
         this.record = record;
     }
 
+    /**
+     * Gets the parent environment in the scope chain.
+     * @returns Parent environment, or null if this is the global scope
+     */
     getParent(): Environment | null {
         return this.parent;
     }
 
+    /**
+     * Sets the parent environment in the scope chain.
+     * @param parent - New parent environment, or null for global scope
+     */
     setParent(parent: Environment | null): void {
         this.parent = parent;
     }
 
+    /**
+     * Gets the shadow map of captured parent writes.
+     * Only populated when capture_parent_writes is enabled.
+     * @returns Map of captured parent scope variable writes
+     */
     getCapturedWrites(): Map<string, TaintedLiteral> {
         return this.captured_writes;
     }
 
+    /**
+     * Clears all captured parent writes from the shadow map.
+     * Used when resetting state during idempotency loops.
+     */
     clearCapturedWrites(): void {
         this.captured_writes.clear();
     }
 
+    /**
+     * Checks if this environment has taint_parent_writes enabled.
+     * @returns true if writes to parent scope variables are auto-tainted
+     */
     is_tainted(): Boolean {
         return this.taint_parent_writes;
     }
 
+    /**
+     * Checks if this environment or any parent environment has taint_parent_writes enabled.
+     * Walks up the scope chain until reaching the limit environment (if specified).
+     *
+     * @param limit - Optional environment to stop searching at (exclusive)
+     * @returns true if taint_parent_writes is enabled in this or any parent scope
+     */
     is_tainted_environment(limit: Environment | null=null): Boolean {
         if (limit && this === limit) {
             return false;
@@ -76,21 +147,42 @@ export class Environment {
         if (this.parent) {
             return this.is_tainted() || this.parent.is_tainted_environment();
         }
-        
+
         // If no parent, just return taint_parent_writes
         return this.is_tainted()
     }
 
+    /**
+     * Declares a new variable in this scope with an undefined, untainted value.
+     * Used for variable hoisting - the variable is declared but not yet assigned.
+     *
+     * @param name - Variable name to declare
+     */
     declare(name: string): void {
         // We will disregard this error due to assumptions about the program
         // if (this.record.has(name)) throw new DeclarationException(name);
-        
+
         this.record.set(name, {
             value: undefined,
             isTainted: false
         }); // Assumed to be untainted
     }
 
+    /**
+     * Assigns a value to a variable, resolving its location in the scope chain.
+     *
+     * Behavior depends on taint_parent_writes and capture_parent_writes flags:
+     * - If taint_parent_writes is true and variable is in parent scope:
+     *   - Stores actual value locally for simplification
+     *   - If capture_parent_writes: captures tainted identifier to shadow map
+     *   - Otherwise: taints variable in parent scope
+     * - Normal case: updates variable with provided value/node
+     *
+     * @param name - Variable name to assign
+     * @param value - The concrete JavaScript value (for untainted data)
+     * @param node - The AST node representation (for tainted data)
+     * @param isTainted - Taint status; if undefined, inherits from existing variable
+     */
     assign(name: string, { value, node, isTainted }: TaintedLiteral): void {
         let env = this._resolve_parent(name); // Get the environment with the identifier defined
 
@@ -116,7 +208,7 @@ export class Environment {
                     isTainted: true
                 });
             }
-            
+
             return;
         }
 
@@ -146,6 +238,12 @@ export class Environment {
         }
     }
 
+    /**
+     * Sets the taint status of a variable without modifying its value.
+     *
+     * @param name - Variable name to modify
+     * @param isTainted - New taint status for the variable
+     */
     setTaint(name: string, isTainted: Boolean): void {
         // Sets the taint of the identifier without modifying the value / node
 
@@ -158,6 +256,16 @@ export class Environment {
         })
     }
 
+    /**
+     * Resolves and returns the value of a variable by searching up the scope chain.
+     *
+     * If taint_parent_reads is enabled and the variable is found in a parent scope,
+     * returns a tainted identifier instead of the actual value (used for function isolation).
+     *
+     * @param name - Variable name to resolve
+     * @returns TaintedLiteral containing the variable's value or node representation
+     * @throws ReferenceException if variable is not found and ignore_reference_exception is false
+     */
     resolve(name: string): TaintedLiteral {
         const env: Environment = this._resolve_parent(name); // Get the correct environment
 
@@ -172,16 +280,30 @@ export class Environment {
         return env.record.get(name) as TaintedLiteral;
     }
 
+    /**
+     * Creates a deep copy of all variable bindings from this scope and all parent scopes.
+     * Recursively accumulates variables into a single flat Map.
+     *
+     * @param records - Accumulator Map for collecting variables (default: empty Map)
+     * @returns Map containing all variables from this and parent scopes
+     */
     get_deep_copy(records: Map<string, TaintedLiteral> = new Map()): Map<string, TaintedLiteral> {
         this.record.forEach((value, key) => {
             records.set(key, value);
         })
-        
+
         if (!this.parent) return records;
 
         return this.parent.get_deep_copy(records);
     }
 
+    /**
+     * Private helper that walks up the scope chain to find the environment containing a variable.
+     *
+     * @param name - Variable name to search for
+     * @returns Environment containing the variable
+     * @throws ReferenceException if variable not found and ignore_reference_exception is false
+     */
     _resolve_parent(name: string): Environment {
         if (this.record.has(name)) {
             return this; // Checked if it exists above
