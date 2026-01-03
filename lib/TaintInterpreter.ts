@@ -2404,7 +2404,7 @@ export class TaintInterpreter {
             // Tainted For-Of Loop - check AFTER trying untainted
             if (iterable.isTainted || exec_ctx_1.environment.is_tainted()) {
                 // We must update unchanged_variables through a first pass, then deobfuscate the code
-                const env = new Environment(new Map(), ctx.environment, true, false, false);
+                const env = new Environment(new Map(), ctx.environment, true, false, true);
                 const exec_ctx = new ExecutionContext(this, env, 'ForOfStatement');
 
                 this.callstack.push(exec_ctx);
