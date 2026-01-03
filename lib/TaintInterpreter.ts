@@ -895,51 +895,38 @@ export class TaintInterpreter {
             // Tainted!
             if (test.isTainted) { // All subsequent nodes are tainted
 
-                // Executor Function
-                // Very similar to IfStatement, but returns a value!
-                const execute_ternary = (expr: any): TaintedLiteral => {
+                // Evaluate consequent with capture_parent_writes enabled
+                const consequent_env = new Environment(new Map(), ctx.environment, true, false, false, true);
+                const consequent_ctx = new ExecutionContext(ctx.thisValue, consequent_env, "ConditionalExpression");
+                this.callstack.push(consequent_ctx);
 
-                    let isolatedCtx = new ExecutionContext(
-                        ctx.thisValue,
-                        new Environment(new Map(), ctx.environment, true, false), // taint_parent_writes = true
-                        'ConditionalExpression'
-                    )
-                    
-                    // Put ternary statement in it's own context
-                    this.callstack.push(isolatedCtx);
+                let consequent = this.eval_as_stmt(node.consequent, consequent_ctx) as TaintedLiteral;
 
-                    // Execute the block
-                    let ret = this.eval_as_stmt(expr, isolatedCtx) as TaintedLiteral;
+                this.safe_pop_context(consequent_ctx);
 
-                    // Note: instanceof cannot be used since TaintedLiteral is an interface
-                    if (ret && !('isTainted' in ret)) {
-                        throw new DeobfuscatorException('TernaryExpression Evaluated to a value that is not type TaintLiteral');
-                    }
+                const consequent_captured = new Map(consequent_env.getCapturedWrites());
 
-                    this.safe_pop_context(isolatedCtx); // Remove isolatedEnv
+                // Evaluate alternate with capture_parent_writes enabled
+                const alternate_env = new Environment(new Map(), ctx.environment, true, false, false, true);
+                const alternate_ctx = new ExecutionContext(ctx.thisValue, alternate_env, "ConditionalExpression");
+                this.callstack.push(alternate_ctx);
 
-                    // Any variables defined in the inner block are tainted in outer scope
-                    isolatedCtx.environment.getLocalRecord().forEach((value: TaintedLiteral, key: string, _) => {
-                        // Due to the assumption all definitions use var, all variables defined in the inner block will leak into the outer block
-                        
-                        ctx.environment.declare(key);
-                        ctx.environment.assign(key, {
-                            node: t.identifier(key),
-                            isTainted: true
-                        });
-                    })
+                let alternate = this.eval_as_stmt(node.alternate, alternate_ctx) as TaintedLiteral;
 
-                    return ret;
-                }
+                this.safe_pop_context(alternate_ctx);
 
-                // Building the AST with the Executor Function
-                let consequent = execute_ternary(node.consequent) as TaintedLiteral;
-                let alternate = execute_ternary(node.alternate) as TaintedLiteral;
+                const alternate_captured = new Map(alternate_env.getCapturedWrites());
+
+                // Merge and propagate captured parent writes
+                const merged_writes = mergeConditionalBranchWrites(consequent_captured, alternate_captured);
+                merged_writes.forEach((value, key) => {
+                    ctx.environment.assign(key, value);
+                });
 
                 return {
                     node: t.conditionalExpression(
-                        get_repr(test), 
-                        get_repr(consequent), 
+                        get_repr(test),
+                        get_repr(consequent),
                         get_repr(alternate)
                     ),
                     isTainted: true
