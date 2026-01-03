@@ -2457,29 +2457,19 @@ export class TaintInterpreter {
                     //  not indexing a TL
                     const iter_val = iteration_result.value as TaintedLiteral;
 
-                    // Remove parent environment to force local assignment
-                    const prev_parent = env_1.getParent();
-                    env_1.setParent(null);
-
-                    // Assign loop variable using AssignmentExpression (supports future LVal patterns)
-                    let left_side: t.LVal;
+                    // Assign loop variable
                     if (t.isVariableDeclaration(node.left)) {
-                        const id = node.left.declarations[0].id as t.Identifier;
-                        left_side = id;
-                        // Declare & assign the variable in the **local** environment
-                        env_1.getLocalRecord().set(id.name, iter_val);
+                        const id = (node.left.declarations[0].id as t.Identifier).name;
+                        // With hoisting, the variable is already declared in parent scope
+                        // Just assign the value to it (don't create a local shadow)
+                        ctx.environment.assign(id, iter_val);
                     } else {
-                        left_side = node.left as t.LVal;
-                        // For LVal, use AssignmentExpression pattern
+                        // For LVal (bare identifier), use AssignmentExpression pattern
                         let assignment_value = get_repr(iter_val);
-
-                        const assignment = t.assignmentExpression('=', left_side, assignment_value);
+                        const assignment = t.assignmentExpression('=', node.left as t.LVal, assignment_value);
                         // Evaluate assignment to bind variable, but don't add to AST
                         this.eval(assignment, exec_ctx_1);
                     }
-
-                    // Set parent back
-                    env_1.setParent(prev_parent);
 
                     // Evaluate body
                     const evaluated_block = this.eval_as_stmt(node.body, exec_ctx_1) as t.BlockStatement | undefined;
