@@ -4,7 +4,7 @@ declare global {
     interface TaintedLiteral {
         value?: any,
         node?: Expression,
-        isTainted: Boolean | undefined
+        isTainted: Boolean
     }
     
 }
