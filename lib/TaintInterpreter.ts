@@ -327,8 +327,8 @@ export class TaintInterpreter {
          */
         if (t.isVariableDeclaration(node)) {
             // Loops through all declarations -> Reference VariableDeclarator
-            if (["let", "const", "using", "await using"].includes(node.type)) {
-                throw new NotImplementedException(`Variable Declaration '${node.type}' has not been implemented yet`);
+            if (["let", "const", "using", "await using"].includes(node.kind)) {
+                throw new NotImplementedException(`Variable Declaration '${node.kind}' has not been implemented yet`);
             }
 
             let declarations: Array<t.VariableDeclarator> = [];
