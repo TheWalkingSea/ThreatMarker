@@ -94,7 +94,7 @@ export class TaintInterpreter {
             this.eval, block, isolatedCtx
             ) as t.BlockStatement | t.ExpressionStatement;
 
-        if (this.callstack[this.callstack.length - 1] === isolatedCtx) this.callstack.pop(); // Remove isolatedEnv
+        this.safe_pop_context(isolatedCtx);
 
         // Any variables defined in the inner block are tainted in outer scope
         isolatedCtx.environment.getLocalRecord().forEach((value: TaintedLiteral, key: string, _) => {
