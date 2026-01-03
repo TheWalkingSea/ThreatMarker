@@ -1825,7 +1825,7 @@ export class TaintInterpreter {
          * }
          */
         if (t.isBreakStatement(node)) {
-            const BREAKABLE_ENVIRONMENTS = ['ForOfStatement', 'ForInStatement', 'SwitchCase', 'SwitchStatement', 'ForStatement', 'DoWhileStatement', 'WhileStatement', 'LabeledStatement']
+            const BREAKABLE_ENVIRONMENTS = ['ForOfStatement', 'ForInStatement', 'SwitchCase', 'ForStatement', 'DoWhileStatement', 'WhileStatement', 'LabeledStatement']
             
             // 1. Find loop's ExecutionContext being broken out of
             let label = node.label?.name;
