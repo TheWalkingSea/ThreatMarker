@@ -1068,7 +1068,7 @@ export class TaintInterpreter {
             let initial_return_stmt_flag = this.return_stmt_flag; // Temp store the return_stmt_flag
             this.return_stmt_flag = true;
             let block: Array<t.Statement> = [];
-            for (let i = 0;i < node.body.length; i++) {
+            for (let i = 0; i < node.body.length; i++) {
                 let stmt = node.body[i];
 
                 let result;
