@@ -47,18 +47,18 @@ export class TaintInterpreter {
         this.ast.push(stmt);
     }
 
-    /** 
-     * Executes the function in a wrapper that temporarily sets return_stmt_flag to true
-     * As a result, this wrapper will execute the passed function into a context that will return the statement instead of appending to the AST
-     * @template T - A function type of the passed function
-     * @param {T} fn - The function being executed in the wrapper 
-     * @param {...Parameters<T>} args - The arguments to pass into the wrapped function
-     * @returns {ReturnType<T>} - Returns the result from the function
+    /**
+     * Evaluates a node and returns it as a statement instead of appending to the AST.
+     * Temporarily sets return_stmt_flag to true during evaluation.
+     *
+     * @param node - The AST node to evaluate
+     * @param ctx - The execution context
+     * @returns The evaluated node as a statement (not appended to AST)
      */
-    private get_stmt_wrapper<T extends (...args: any[]) => any>(fn: T, ...args: Parameters<T>): ReturnType<T> {
+    private eval_as_stmt(node: t.Node, ctx: ExecutionContext): t.Node | TaintedLiteral | void {
         const initial_return_stmt_flag = this.return_stmt_flag;
         this.return_stmt_flag = true;
-        const result = fn.bind(this)(...args);
+        const result = this.eval(node, ctx);
         this.return_stmt_flag = initial_return_stmt_flag;
 
         return result;
@@ -90,9 +90,7 @@ export class TaintInterpreter {
         this.callstack.push(isolatedCtx);
 
         // Execute the block
-        let simplified_block = this.get_stmt_wrapper(
-            this.eval, block, isolatedCtx
-            ) as t.BlockStatement | t.ExpressionStatement;
+        let simplified_block = this.eval_as_stmt(block, isolatedCtx) as t.BlockStatement | t.ExpressionStatement;
 
         this.safe_pop_context(isolatedCtx);
 
@@ -904,9 +902,7 @@ export class TaintInterpreter {
                     this.callstack.push(isolatedCtx);
 
                     // Execute the block
-                    let ret = this.get_stmt_wrapper(
-                        this.eval, expr, isolatedCtx
-                        ) as TaintedLiteral;
+                    let ret = this.eval_as_stmt(expr, isolatedCtx) as TaintedLiteral;
 
                     // Note: instanceof cannot be used since TaintedLiteral is an interface
                     if (ret && !('isTainted' in ret)) {
@@ -944,9 +940,7 @@ export class TaintInterpreter {
             } else { // Not tainted; Execute normally
                 let stmt = test.value ? node.consequent : node.alternate;
                 // Should add executed statement to AST
-                let exec_stmt = this.get_stmt_wrapper(
-                    this.eval, stmt, ctx
-                ) as TaintedLiteral;
+                let exec_stmt = this.eval_as_stmt(stmt, ctx) as TaintedLiteral;
 
                 return exec_stmt
             }
@@ -971,9 +965,7 @@ export class TaintInterpreter {
                 const consequent_ctx = new ExecutionContext(ctx.thisValue, consequent_env, "IfStatement");
                 this.callstack.push(consequent_ctx);
 
-                let consequent = this.get_stmt_wrapper(
-                    this.eval, node.consequent, consequent_ctx
-                ) as t.BlockStatement;
+                let consequent = this.eval_as_stmt(node.consequent, consequent_ctx) as t.BlockStatement;
 
                 this.safe_pop_context(consequent_ctx);
 
@@ -994,7 +986,7 @@ export class TaintInterpreter {
 
                     if (else_test.isTainted) {
                         // Case 1: Nested taint
-                        alternate = this.get_stmt_wrapper(this.eval, t.ifStatement(
+                        alternate = this.eval_as_stmt(t.ifStatement(
                             get_repr(else_test), // Tainted! so this block will execute as tainted!
                             else_stmt.consequent,
                             else_stmt.alternate
@@ -1003,9 +995,7 @@ export class TaintInterpreter {
                         // Case 2: Alternate block is untainted, but environment is still tainted
                         let alternate_block = else_test.value ? else_stmt.consequent : else_stmt.alternate;
                         if (alternate_block) {
-                            alternate = this.get_stmt_wrapper(
-                                this.eval, alternate_block, alternate_ctx
-                            ) as t.Statement;
+                            alternate = this.eval_as_stmt(alternate_block, alternate_ctx) as t.Statement;
                         } else {
                             alternate = null;
                         }
@@ -1015,9 +1005,7 @@ export class TaintInterpreter {
                 } else if (t.isBlockStatement(node.alternate)) {
                     this.callstack.push(alternate_ctx);
 
-                    alternate = this.get_stmt_wrapper(
-                        this.eval, node.alternate, alternate_ctx
-                    ) as t.Statement;
+                    alternate = this.eval_as_stmt(node.alternate, alternate_ctx) as t.Statement;
 
                     this.safe_pop_context(alternate_ctx);
                 } else if (!node.alternate) {
@@ -1066,9 +1054,7 @@ export class TaintInterpreter {
                 let block = test.value ? node.consequent : node.alternate;
                 if (block) {
                     // Should add executed statement to AST
-                    let exec_stmt = this.get_stmt_wrapper(
-                        this.eval, block, ctx
-                    ) as t.BlockStatement | t.ExpressionStatement;
+                    let exec_stmt = this.eval_as_stmt(block, ctx) as t.BlockStatement | t.ExpressionStatement;
 
                     return this.append_ast(exec_stmt);
                 } else {
@@ -1819,11 +1805,7 @@ export class TaintInterpreter {
                 });
 
                 // Evaluate block
-                catch_block = this.get_stmt_wrapper(
-                    this.eval, 
-                    handler.body,
-                    ctx
-                ) as t.BlockStatement;
+                catch_block = this.eval_as_stmt(handler.body, ctx) as t.BlockStatement;
 
                 if (original_error_value) ctx.environment.assign(
                     (param_name as string), // If original_error_value is defined, so is param_name
@@ -1856,11 +1838,7 @@ export class TaintInterpreter {
 
                 // Execute finalizer block
                 if (node.finalizer) {
-                    finalizer_block = this.get_stmt_wrapper(
-                        this.eval, 
-                        node.finalizer, 
-                        ctx
-                    ) as t.BlockStatement;
+                    finalizer_block = this.eval_as_stmt(node.finalizer, ctx) as t.BlockStatement;
                 }
             }
 
@@ -1899,11 +1877,7 @@ export class TaintInterpreter {
             const exec_ctx = new ExecutionContext(this, env, "LabeledStatement", label);
             this.callstack.push(exec_ctx);
 
-            const body = this.get_stmt_wrapper(
-                this.eval,
-                node.body,
-                exec_ctx
-            )
+            const body = this.eval_as_stmt(node.body, exec_ctx)
 
             if (exec_ctx == this.callstack[this.callstack.length - 1]) { // If the Label was not broken out of, it should still be on callstack
                 this.callstack.pop();
@@ -2069,11 +2043,7 @@ export class TaintInterpreter {
             while (!test.isTainted && !exec_ctx_1.environment.is_tainted() && test.value) { // Quit if test is taint or test is False
 
                 // Evaluate Block
-                const evaluated_block = this.get_stmt_wrapper(
-                    this.eval,
-                    node.body,
-                    exec_ctx_1
-                ) as t.BlockStatement | undefined;
+                const evaluated_block = this.eval_as_stmt(node.body, exec_ctx_1) as t.BlockStatement | undefined;
 
                 // Only push non-empty blocks
                 if (evaluated_block) {
@@ -2172,11 +2142,7 @@ export class TaintInterpreter {
             let test: TaintedLiteral = { value: true, isTainted: false }; // Initialize for do-while, will be overwritten
             do {
                 // Evaluate Block
-                const evaluated_block = this.get_stmt_wrapper(
-                    this.eval,
-                    node.body,
-                    exec_ctx_1
-                ) as t.BlockStatement | undefined;
+                const evaluated_block = this.eval_as_stmt(node.body, exec_ctx_1) as t.BlockStatement | undefined;
 
                 // Only push non-empty blocks
                 if (evaluated_block) {
@@ -2297,11 +2263,7 @@ export class TaintInterpreter {
             while (!test.isTainted && !exec_ctx_1.environment.is_tainted() && test.value) {
 
                 // Evaluate Block
-                let evaluated_block = this.get_stmt_wrapper(
-                    this.eval,
-                    node.body,
-                    exec_ctx_1
-                ) as t.BlockStatement | undefined;
+                let evaluated_block = this.eval_as_stmt(node.body, exec_ctx_1) as t.BlockStatement | undefined;
 
                 // Check if return/break/continue statement popped the context
                 if (exec_ctx_1 !== this.callstack[this.callstack.length - 1]) {
@@ -2487,11 +2449,7 @@ export class TaintInterpreter {
                     env_1.setParent(prev_parent);
 
                     // Evaluate body
-                    const evaluated_block = this.get_stmt_wrapper(
-                        this.eval,
-                        node.body,
-                        exec_ctx_1
-                    ) as t.BlockStatement | undefined;
+                    const evaluated_block = this.eval_as_stmt(node.body, exec_ctx_1) as t.BlockStatement | undefined;
 
                     // Only push non-empty blocks
                     if (evaluated_block) {
@@ -2595,11 +2553,7 @@ export class TaintInterpreter {
             let element_list: Array<TaintedLiteral> = [];
             for (const element of node.elements) {
                 element_list.push(
-                    this.get_stmt_wrapper(
-                        this.eval,
-                        (element as t.Expression),
-                        ctx
-                    ) as TaintedLiteral
+                    this.eval_as_stmt((element as t.Expression), ctx) as TaintedLiteral
                 );
             }
 
