@@ -4,7 +4,7 @@ import { NotImplementedException } from "./NotImplementedException";
 import { DeobfuscatorException } from "./DeobfuscatorException";
 import { ReferenceException } from "./ReferenceException";
 import * as t from '@babel/types';
-import { get_repr, Value } from './../utils/to_value';
+import { get_repr, Value, mergeConditionalBranchWrites } from './../utils/to_value';
 
 export class TaintInterpreter {
     callstack: Array<ExecutionContext>;
@@ -904,13 +904,31 @@ export class TaintInterpreter {
 
             if (test.isTainted) { // All subsequent nodes are tainted
 
-                let consequent = this.simplify_ambiguous_flow(node.consequent as t.BlockStatement, ctx, { type: "IfStatement" }) as t.BlockStatement;
+                // Evaluate consequent with capture_parent_writes enabled
+                const consequent_env = new Environment(new Map(), ctx.environment, true, false, false, true);
+                const consequent_ctx = new ExecutionContext(ctx.thisValue, consequent_env, "IfStatement");
+                this.callstack.push(consequent_ctx);
+
+                let consequent = this.get_stmt_wrapper(
+                    this.eval, node.consequent, consequent_ctx
+                ) as t.BlockStatement;
+
+                this.safe_pop_context(consequent_ctx);
+
+                const consequent_captured = new Map(consequent_env.getCapturedWrites());
+                const consequent_locals = new Map(consequent_env.getLocalRecord());
+
+                // Evaluate alternate with capture_parent_writes enabled
+                const alternate_env = new Environment(new Map(), ctx.environment, true, false, false, true);
+                const alternate_ctx = new ExecutionContext(ctx.thisValue, alternate_env, "IfStatement");
+
                 let alternate;
                 if (t.isIfStatement(node.alternate)) {
                     // All blocks contained in node.alternate must be executed in a tainted environment
-
                     let else_stmt = node.alternate as t.IfStatement;
-                    const else_test = this.eval(else_stmt.test, ctx) as TaintedLiteral
+                    const else_test = this.eval(else_stmt.test, alternate_ctx) as TaintedLiteral
+
+                    this.callstack.push(alternate_ctx);
 
                     if (else_test.isTainted) {
                         // Case 1: Nested taint
@@ -919,31 +937,67 @@ export class TaintInterpreter {
                             else_stmt.consequent,
                             else_stmt.alternate
                         ), ctx) as t.IfStatement;
+                        ), alternate_ctx) as t.IfStatement;
                     } else {
                         // Case 2: Alternate block is untainted, but environment is still tainted
                         let alternate_block = else_test.value ? else_stmt.consequent : else_stmt.alternate;
                         if (alternate_block) {
-                            alternate = this.simplify_ambiguous_flow(
-                                alternate_block as t.BlockStatement,
-                                ctx,
-                                { type: "IfStatement" }
-                            );
+                            alternate = this.get_stmt_wrapper(
+                                this.eval, alternate_block, alternate_ctx
+                            ) as t.Statement;
                         } else {
                             alternate = null;
                         }
                     }
+
+                    this.safe_pop_context(alternate_ctx);
                 } else if (t.isBlockStatement(node.alternate)) {
-                    alternate = this.simplify_ambiguous_flow(node.alternate as t.BlockStatement, ctx, { type: "IfStatement" }); // Could be null
+                    this.callstack.push(alternate_ctx);
+
+                    alternate = this.get_stmt_wrapper(
+                        this.eval, node.alternate, alternate_ctx
+                    ) as t.Statement;
+
+                    this.safe_pop_context(alternate_ctx);
                 } else if (!node.alternate) {
                     alternate = null;
                 } else {
                     throw new NotImplementedException(`IfStatement.Alternate implementation for node type '${node.alternate?.type}' not implemented`);
                 }
 
+                const alternate_captured = alternate ? new Map(alternate_env.getCapturedWrites()) : new Map();
+                const alternate_locals = alternate ? new Map(alternate_env.getLocalRecord()) : new Map();
+
+                // Propagate local variable declarations as tainted
+                consequent_locals.forEach((_value, key) => {
+                    ctx.environment.declare(key);
+                    ctx.environment.assign(key, {
+                        node: t.identifier(key),
+                        isTainted: true
+                    });
+                });
+
+                alternate_locals.forEach((_value, key) => {
+                    if (!consequent_locals.has(key)) {
+                        ctx.environment.declare(key);
+                        ctx.environment.assign(key, {
+                            node: t.identifier(key),
+                            isTainted: true
+                        });
+                    }
+                });
+
+                // Merge and propagate captured parent writes
+                const merged_writes = mergeConditionalBranchWrites(consequent_captured, alternate_captured);
+                merged_writes.forEach((value, key) => {
+                    ctx.environment.declare(key);
+                    ctx.environment.assign(key, value);
+                });
+
                 return this.append_ast(
                     t.ifStatement(
-                        get_repr(test), 
-                        consequent, 
+                        get_repr(test),
+                        consequent,
                         alternate
                     )
                 )
