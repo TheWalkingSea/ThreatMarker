@@ -1,5 +1,62 @@
 import * as t from '@babel/types';
+import { DeobfuscatorException } from '../lib/DeobfuscatorException';
 
+/**
+ * Merges captured writes from multiple conditional branches (if/else, switch cases).
+ * Variables that appear in any branch will be included in the result.
+ * If a variable is written in multiple branches with different values, it will be tainted.
+ * If a variable is written in only one branch, that branch's value is used.
+ *
+ * @param records Captured writes from different conditional branches
+ * @returns A merged environment record for the parent scope
+ */
+export function mergeConditionalBranchWrites(
+    ...records: Map<string, TaintedLiteral>[]
+): Map<string, TaintedLiteral> {
+    const merged = new Map<string, TaintedLiteral>();
+
+    // Collect all keys from all records
+    const allKeys = new Set<string>();
+    records.forEach(record => {
+        record.forEach((_, key) => allKeys.add(key));
+    });
+
+    // For each key, merge the values with taint precedence
+    allKeys.forEach(key => {
+        let isTainted = false;
+        let lastValue: TaintedLiteral | undefined;
+
+        // Check all records for this key
+        for (const record of records) {
+            if (record.has(key)) {
+                const value = record.get(key)!;
+                if (value.isTainted) {
+                    isTainted = true;
+                    break;
+                }
+
+                if (!lastValue) {
+                    lastValue = value;
+                } else {
+                    throw new DeobfuscatorException("Merge Failed: Environment values not matching up");
+                }
+            }
+        }
+
+        // If tainted in any branch, use tainted identifier
+        if (isTainted) {
+            merged.set(key, {
+                node: t.identifier(key),
+                isTainted: true
+            });
+        } else if (lastValue) {
+            // Otherwise use the last value found
+            merged.set(key, lastValue);
+        }
+    });
+
+    return merged;
+}
 
 export function Value(value: any): t.Literal | t.Expression {
     if (typeof value === 'string') {
