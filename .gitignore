@@ -5,3 +5,5 @@ data/*/*
 
 !.gitkeep
 .cursor
+
+count_lines_of_code.sh
