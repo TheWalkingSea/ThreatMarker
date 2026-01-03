@@ -90,7 +90,7 @@ describe("WhileStatement", () => {
     test('Tainted Condition - Block Simplification', test_ast('WhileStatement/taint_int'));
     test('False Loop', test_ast('WhileStatement/false_loop'));
     test('Tainted Break', test_ast('WhileStatement/tainted_break'));
-    test('Tainted Break II', test_ast('WhileStatement/tainted_break_ii'));
+    test('Tainted Break II', test_ast('WhileStatement/tainted_local_break_continue'));
     test('Tainted Break Nested', test_ast('WhileStatement/tainted_break_nested'));
     test('Tainted Var Declaration', test_ast('WhileStatement/tainted_vardecl'));
 });
@@ -102,6 +102,7 @@ describe("DoWhileStatement", () => {
     test('Tainted Condition - External Read', test_ast('DoWhileStatement/taint_ext_read'));
     test('Tainted Condition - Block Simplification', test_ast('DoWhileStatement/taint_int'));
     test('Tainted Break', test_ast('DoWhileStatement/tainted_break'));
+    test('Tainted Break II', test_ast('DoWhileStatement/tainted_local_break_continue'));
     test('Tainted Var Declaration', test_ast('DoWhileStatement/tainted_vardecl'));
 });
 describe("ForStatement", () => {
@@ -121,6 +122,7 @@ describe("ForStatement", () => {
     test('Tainted - External Write 2', test_ast('ForStatement/taint_ext_write_2'));
     test('Tainted - Block Simplification', test_ast('ForStatement/taint_int'));
     test('Tainted Break', test_ast('ForStatement/tainted_break'));
+    test('Tainted Break II', test_ast('ForStatement/tainted_local_break_continue'));
     test('Tainted Var Declaration', test_ast('ForStatement/tainted_vardecl'));
 });
 describe("FunctionDeclaration", () => {
@@ -234,6 +236,7 @@ describe("ForOfStatement", () => {
     test('Empty Body ForOfStatement', test_ast('ForOfStatement/empty_body'));
     test('Nested ForOfStatement', test_ast('ForOfStatement/nested'));
     test('Tainted Break in ForOfStatement', test_ast('ForOfStatement/tainted_break'));
+    test('Tainted Break II', test_ast('ForOfStatement/tainted_local_break_continue'));
     test('Empty Array ForOfStatement', test_ast('ForOfStatement/empty_array'));
     test('Labeled Break in ForOfStatement', test_ast('ForOfStatement/labeled_break'));
     test('Untainted - Hoisting Test', test_ast('ForOfStatement/untainted_multivardecl'));
