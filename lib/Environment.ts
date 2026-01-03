@@ -1,6 +1,7 @@
 import { ReferenceException } from "./ReferenceException";
 import { DeclarationException } from "./DeclarationException";
 import * as t from '@babel/types';
+import { DeobfuscatorException } from "./DeobfuscatorException";
 export class Environment {
 
     private record: Map<string, TaintedLiteral>;
@@ -8,24 +9,41 @@ export class Environment {
     taint_parent_writes: boolean;
     taint_parent_reads: boolean;
     private ignore_reference_exception: boolean
+    private capture_parent_writes: boolean;
+    private captured_writes: Map<string, TaintedLiteral>;
 
     constructor(
-        record = new Map(), 
-        parent: Environment | null = null, 
-        taint_parent_writes = false, 
-        taint_parent_reads = false, 
-        ignore_reference_exception = false
+        record = new Map(),
+        parent: Environment | null = null,
+        taint_parent_writes = false,
+        taint_parent_reads = false,
+        ignore_reference_exception = false,
+        capture_parent_writes = false
     ) {
         this.record = record;
         this.parent = parent;
         this.taint_parent_writes = taint_parent_writes; // For tainted if blocks, any writes outside of block is auto tainted
         this.taint_parent_reads = taint_parent_reads; // For function blocks, any reads outside of Environment is auto tainted
         this.ignore_reference_exception = ignore_reference_exception; // For function blocks running in isolation, any parent references that are undefined are ignored
+
+        // capture_parent_writes will capture ANY parent writes and write to a shadow map instead of the actual record
+        // only works if taint_parent_writes is true
+        this.capture_parent_writes = capture_parent_writes; // For capturing writes to parent in a separate record
+        this.captured_writes = new Map(); // Stores writes when capture_parent_writes is true
+
+        // !(this.capture_parent_writes && this.taint_parent_writes)
+        if (!this.capture_parent_writes || !this.taint_parent_writes) {
+            throw new DeobfuscatorException(`Invalid Environment Configuration: Initialized with this.capture_parent_writes = ${this.capture_parent_writes}, this.taint_parent_writes = ${this.taint_parent_writes}.`)
+        }
     }
 
 
     getLocalRecord(): Map<string, TaintedLiteral> {
         return this.record;
+    }
+
+    setLocalRecord(record: Map<string, TaintedLiteral>): void {
+        this.record = record;
     }
 
     getParent(): Environment | null {
@@ -34,6 +52,14 @@ export class Environment {
 
     setParent(parent: Environment | null): void {
         this.parent = parent;
+    }
+
+    getCapturedWrites(): Map<string, TaintedLiteral> {
+        return this.captured_writes;
+    }
+
+    clearCapturedWrites(): void {
+        this.captured_writes.clear();
     }
 
     is_tainted(): Boolean {
@@ -66,17 +92,29 @@ export class Environment {
     assign(name: string, { value, node, isTainted }: TaintedLiteral): void {
         let env = this._resolve_parent(name); // Get the environment with the identifier defined
 
-        if (this.taint_parent_writes && env !== this) { // If parent is not the current env & taint_parent_writes is defined, set taint to identifier
-            env.record.set(name, {
-                node: t.identifier(name),
-                isTainted: true
-            });
+        if (this.taint_parent_writes && env !== this) { // If parent is not the current env & taint_parent_writes is defined
             // Store the actual value locally so subsequent references in this block can be simplified
             this.record.set(name, {
                 value: value,
                 node: node,
                 isTainted: isTainted
             });
+
+            if (this.capture_parent_writes) {
+                // In the case of `capture_parent_writes` being true,
+                // any tainted parent writes are captured into `capture_writes`
+                this.captured_writes.set(name, {
+                    node: t.identifier(name),
+                    isTainted: true
+                });
+            } else {
+                // Normal taint_parent_writes behavior (modify parent)
+                env.record.set(name, {
+                    node: t.identifier(name),
+                    isTainted: true
+                });
+            }
+            
             return;
         }
 
@@ -84,7 +122,7 @@ export class Environment {
             let entry = env.record.get(name) as TaintedLiteral; // Gets identifier data
             isTainted = entry.isTainted;
         }
-        
+
         if (value !== undefined) {
             env.record.set(name, {
                 value: value,
