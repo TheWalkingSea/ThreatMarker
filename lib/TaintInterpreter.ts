@@ -936,7 +936,6 @@ export class TaintInterpreter {
                             get_repr(else_test), // Tainted! so this block will execute as tainted!
                             else_stmt.consequent,
                             else_stmt.alternate
-                        ), ctx) as t.IfStatement;
                         ), alternate_ctx) as t.IfStatement;
                     } else {
                         // Case 2: Alternate block is untainted, but environment is still tainted
