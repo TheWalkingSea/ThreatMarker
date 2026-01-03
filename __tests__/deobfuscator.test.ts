@@ -70,6 +70,7 @@ describe("IfStatement", () => {
     test('Nested Taint Condition', test_ast('IfStatement/nested_taint'));
     test('Taint -> Untainted Nested Conditional', test_ast('IfStatement/taint_untainted'));
     test('Tainted -> Untainted Nested Conditional II', test_ast('IfStatement/taint_untainted_ii'));
+    test('Tainted Test', test_ast('IfStatement/tainted'));
 });
 describe("ConditionalExpression", () => {
     test('Tainted Test', test_ast('ConditionalExpression/tainted'));
