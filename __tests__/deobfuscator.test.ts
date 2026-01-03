@@ -71,6 +71,7 @@ describe("IfStatement", () => {
     test('Taint -> Untainted Nested Conditional', test_ast('IfStatement/taint_untainted'));
     test('Tainted -> Untainted Nested Conditional II', test_ast('IfStatement/taint_untainted_ii'));
     test('Tainted Test', test_ast('IfStatement/tainted'));
+    test('Tainted Var Declaration', test_ast('IfStatement/tainted_vardecl'));
 });
 describe("ConditionalExpression", () => {
     test('Tainted Test', test_ast('ConditionalExpression/tainted'));
@@ -78,6 +79,7 @@ describe("ConditionalExpression", () => {
     test('Untainted Condition (false)', test_ast('ConditionalExpression/untaint_false'));
     test('Untainted Condition (true)', test_ast('ConditionalExpression/untaint_true'));
     test('Nested Ternary', test_ast('ConditionalExpression/nested'));
+    test('Tainted Var Declaration', test_ast('ConditionalExpression/tainted_vardecl'));
 });
 describe("WhileStatement", () => {
     test('Untainted Condition', test_ast('WhileStatement/untaint'));
@@ -87,6 +89,7 @@ describe("WhileStatement", () => {
     test('Tainted Condition - Block Simplification', test_ast('WhileStatement/taint_int'));
     test('False Loop', test_ast('WhileStatement/false_loop'));
     test('Tainted Break', test_ast('WhileStatement/tainted_break'));
+    test('Tainted Var Declaration', test_ast('WhileStatement/tainted_vardecl'));
 });
 describe("DoWhileStatement", () => {
     test('Untainted Condition', test_ast('DoWhileStatement/untaint'));
@@ -96,6 +99,7 @@ describe("DoWhileStatement", () => {
     test('Tainted Condition - External Read', test_ast('DoWhileStatement/taint_ext_read'));
     test('Tainted Condition - Block Simplification', test_ast('DoWhileStatement/taint_int'));
     test('Tainted Break', test_ast('DoWhileStatement/tainted_break'));
+    test('Tainted Var Declaration', test_ast('DoWhileStatement/tainted_vardecl'));
 });
 describe("ForStatement", () => {
     test('Basic Untainted', test_ast('ForStatement/basic_untainted'));
@@ -114,6 +118,7 @@ describe("ForStatement", () => {
     test('Tainted - External Write 2', test_ast('ForStatement/taint_ext_write_2'));
     test('Tainted - Block Simplification', test_ast('ForStatement/taint_int'));
     test('Tainted Break', test_ast('ForStatement/tainted_break'));
+    test('Tainted Var Declaration', test_ast('ForStatement/tainted_vardecl'));
 });
 describe("FunctionDeclaration", () => {
     test('Declaration', test_ast('FunctionDeclaration/FunctionDeclaration'));
@@ -197,6 +202,7 @@ describe("ObjectExpression", () => {
 describe("ReturnStatement", () => {
     test('Tainted Environment Test', test_ast('ReturnStatement/taint_env'));
     test('Tainted Environment Nested Test', test_ast('ReturnStatement/taint_env_nested'));
+    test('Tainted Environment Nested Test II', test_ast('ReturnStatement/taint_env_nested_ii'));
     test('Untainted Basic', test_ast('ReturnStatement/untainted_basic'));
     test('Early Return', test_ast('ReturnStatement/early_return'));
     test('Loop Return', test_ast('ReturnStatement/loop_return'));
@@ -227,4 +233,6 @@ describe("ForOfStatement", () => {
     test('Tainted Break in ForOfStatement', test_ast('ForOfStatement/tainted_break'));
     test('Empty Array ForOfStatement', test_ast('ForOfStatement/empty_array'));
     test('Labeled Break in ForOfStatement', test_ast('ForOfStatement/labeled_break'));
+    test('Untainted - Hoisting Test', test_ast('ForOfStatement/untainted_multivardecl'));
+    test('Tainted Var Declaration', test_ast('ForOfStatement/tainted_vardecl'));
 });

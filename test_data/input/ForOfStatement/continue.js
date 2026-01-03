@@ -1,7 +1,7 @@
 var a = [1, 2, 3];
 var b = 0;
 
-for (let c of a) {
+for (var c of a) {
     c;
     if (b == 2) {
         continue;
@@ -15,7 +15,7 @@ b;
 
 var c = 0;
 
-for (let d of tainted) {
+for (var d of tainted) {
     d;
     c++;
 }

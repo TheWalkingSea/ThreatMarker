@@ -7,4 +7,4 @@ for (var c of tainted) {
 }
 
 b;
-2;
+c;

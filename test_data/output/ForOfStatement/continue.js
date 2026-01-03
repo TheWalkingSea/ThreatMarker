@@ -21,7 +21,7 @@ var b = 0;
 
 var c = 0;
 
-for (let d of tainted) {
+for (var d of tainted) {
     d;
     c++;
 }
