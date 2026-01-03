@@ -225,6 +225,12 @@ export class TaintInterpreter {
          * }
          */
         if (t.isProgram(node)) {
+            // Hoist all var declarations to the top of the global scope
+            const hoistedVars = this.collectHoistedVars(node.body);
+            hoistedVars.forEach(varName => {
+                ctx.environment.declare(varName);
+            });
+
             node.body.forEach((node) => {
                 this.eval(node, ctx);
             })
@@ -359,7 +365,9 @@ export class TaintInterpreter {
             // If the right side is tainted, make this variable tainted - Implicitly tainted
             let id = (node.id as t.Identifier).name
 
-            ctx.environment.declare(id);
+            // ctx.environment.declare(id);
+            // NOTE: With hoisting, the variable has already been declared at the top of the scope
+            // We only need to assign the value here, not declare it again
             if (node.init) {
                 let init = this.eval(node.init, ctx) as TaintedLiteral;
                 if (init.isTainted) { // If tainted then just add expression to ast
@@ -1019,7 +1027,6 @@ export class TaintInterpreter {
 
                 // Propagate local variable declarations as tainted
                 consequent_locals.forEach((_value, key) => {
-                    ctx.environment.declare(key);
                     ctx.environment.assign(key, {
                         node: t.identifier(key),
                         isTainted: true
@@ -1028,7 +1035,6 @@ export class TaintInterpreter {
 
                 alternate_locals.forEach((_value, key) => {
                     if (!consequent_locals.has(key)) {
-                        ctx.environment.declare(key);
                         ctx.environment.assign(key, {
                             node: t.identifier(key),
                             isTainted: true
@@ -1039,7 +1045,6 @@ export class TaintInterpreter {
                 // Merge and propagate captured parent writes
                 const merged_writes = mergeConditionalBranchWrites(consequent_captured, alternate_captured);
                 merged_writes.forEach((value, key) => {
-                    ctx.environment.declare(key);
                     ctx.environment.assign(key, value);
                 });
 
@@ -1456,6 +1461,20 @@ export class TaintInterpreter {
                     isTainted: true // Assume arguments are tainted
                 });
 
+                // Hoist all var declarations in the function body
+                if (t.isBlockStatement(node.body)) {
+                    const hoistedVars = self.collectHoistedVars(node.body.body);
+                    hoistedVars.forEach(varName => {
+                        // Only hoist if not already a parameter
+                        if (!params.includes(varName) && varName !== 'arguments') {
+                            activation_record.set(varName, {
+                                value: undefined,
+                                isTainted: false
+                            });
+                        }
+                    });
+                }
+
                 // Add new ExecutionContext
                 const env = new Environment(activation_record, parent_env, false, false);
 
@@ -1568,6 +1587,20 @@ export class TaintInterpreter {
                     node: t.identifier('arguments'),
                     isTainted: true
                 });
+
+                // Hoist all var declarations in the function body
+                if (t.isBlockStatement(node.body)) {
+                    const hoistedVars = self.collectHoistedVars(node.body.body);
+                    hoistedVars.forEach(varName => {
+                        // Only hoist if not already a parameter
+                        if (!params.includes(varName) && varName !== 'arguments') {
+                            activation_record.set(varName, {
+                                value: undefined,
+                                isTainted: false
+                            });
+                        }
+                    });
+                }
 
                 const env = new Environment(activation_record, parent_env, false, false);
                 const exec_ctx = new ExecutionContext(self, env, 'FunctionExpression');
