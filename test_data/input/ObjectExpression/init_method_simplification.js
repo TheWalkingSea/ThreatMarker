@@ -2,10 +2,10 @@ var obj = {
     calculate(a, b) {
         var x = 5;
         var y = 10;
-        return a + b + x + y;
+        return a + b + x + y
     },
     greet(name) {
-        var greeting = "Hello, ";
+        var greeting = "Hello, " + name;
         return greeting;
     }
 };

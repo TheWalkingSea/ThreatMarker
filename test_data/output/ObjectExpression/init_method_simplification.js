@@ -7,7 +7,7 @@ var obj = {
 
   greet(name) {
     var greeting = "Hello, " + name;
-    return "Hello, " + name;
+    return greeting;
   }
 
 };
