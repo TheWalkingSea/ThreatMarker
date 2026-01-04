@@ -22,20 +22,20 @@
 'ReturnStatement', ✔️✔️
 'ObjectProperty',
 'WhileStatement', ✔️✔️
-'DoWhileStatement',
+'DoWhileStatement', ✔️✔️
 'UpdateExpression', ✔️✔️
 'LogicalExpression', ✔️✔️
-'ForStatement',
-'LabeledStatement', ✔️
-'ContinueStatement',
+'ForStatement', ✔️✔️
+'LabeledStatement', ✔️✔️
+'ContinueStatement', ✔️✔️
 'BreakStatement', ✔️✔️
-'MemberExpression',
-'SwitchStatement',
-'SwitchCase',
-'ArrayExpression',
+'MemberExpression', ✔️✔️
+'SwitchStatement', ✔️✔️
+'SwitchCase', ✔️✔️
+'ArrayExpression', 
 'ConditionalExpression', ✔️✔️
 'NewExpression',
-'TryStatement', ✔️✔️
+'TryStatement', ✔️
 'CatchClause', ✔️✔️
-'ThrowStatement',
-'ForInStatement',
+'ThrowStatement', ✔️✔️
+'ForInStatement', ✔️✔️
