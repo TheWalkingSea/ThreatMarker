@@ -5,6 +5,7 @@ import { DeobfuscatorException } from "./DeobfuscatorException";
 import { ReferenceException } from "./ReferenceException";
 import * as t from '@babel/types';
 import { get_repr, Value, mergeConditionalBranchWrites } from './../utils/to_value';
+import generate from "@babel/generator";
 
 export class TaintInterpreter {
     callstack: Array<ExecutionContext>;
@@ -23,7 +24,6 @@ export class TaintInterpreter {
         }; // Used for Function Runners; saves the state of the return value
 
         this.flags = {
-            'error_state': t.blockStatement([]), // Temporarily save program state here before throwing an error - Used for Try-Except blocks
             'continue_target': null as ExecutionContext | null // Track which loop/label the continue targets
         }
     }
@@ -416,7 +416,7 @@ export class TaintInterpreter {
                         isTainted: true
                     } // Tainted ! - Defined in browser, not in NodeJS
                 } else {
-                    throw new DeobfuscatorException((e as Error).message);
+                    throw e;
                 }
             }
         }
@@ -1073,14 +1073,22 @@ export class TaintInterpreter {
                 try {
                     result = this.eval(stmt, ctx);
                 } catch (err) {
+                    let popped_trystatement = false;
+                    while (this.callstack.length > 0) {
+                        if (this.callstack.pop()?.type === 'TryStatement') {
+                            popped_trystatement = true;
+                            break;
+                        }
+                    }
+                    // Did not pop a TryStatement -> throw error
+                    if (!popped_trystatement) {
+                        throw err;
+                    }
+
+                    // Popped TryStatement! -> Finish up block & stop execution
                     block.push(stmt);
-
                     this.return_stmt_flag = initial_return_stmt_flag;
-                    
-                    // Temporarily save error state here
-                    this.flags.error_state = t.blockStatement(block); 
-
-                    throw err;
+                    return this.append_ast(t.blockStatement(block));
                 }
 
                 if (result) block.push(result as t.Statement);
@@ -1777,105 +1785,84 @@ export class TaintInterpreter {
          *     finalizer?: BlockStatement | null
          * }
          */
-        // Assumptions
-        // Variables use `var` (function scope), whereas `let` would create a new environment in the try block
-        // 
+        // Note: Do not test ReferenceException -> Assumed to be automatically tainted!
         if (t.isTryStatement(node)) {
-            let try_block, catch_block, finalizer_block;
 
+            let simplified_try_block, simplified_catch_block, simplified_finalizer;
 
-            // This code is used for the catch block phase. However, we define it here for simplicity purposes
-            let param_name, original_error_value;
-            // Get error parameter name; may be undefined
-            const handler = node.handler as t.CatchClause;
-            if (handler.param) { // Assume param is an identifier
-
-                // Temporarily save the initial value of the error
-                param_name = (handler.param as t.Identifier).name;
-                try {
-                    // Try resolving for name
-                    original_error_value = ctx.environment.resolve(param_name);
-                } catch (error) {
-                    if (!(error instanceof ReferenceException)) throw error;
-                    ctx.environment.declare(param_name); // Declare error variable if not defined
-                }
-            }
-
-            // Executor
-            const initial_return_stmt_flag = this.return_stmt_flag;
-            try {
-                this.return_stmt_flag = true;
-                try_block = this.eval(node.block, ctx);
-                this.return_stmt_flag = initial_return_stmt_flag;
-            } catch (wrapped_error) {
-                this.return_stmt_flag = initial_return_stmt_flag;
-
-                if (wrapped_error instanceof DeobfuscatorException) {
-                    throw wrapped_error; // Error with deobfuscator
-                }
-
-                const error = (wrapped_error as Error);
-
-                // Set error as untainted
-                if (param_name) ctx.environment.assign(param_name, {
-                    value: error,
-                    isTainted: false
-                });
-
-                // Evaluate block
-                catch_block = this.eval_as_stmt(handler.body, ctx) as t.BlockStatement;
-
-                if (original_error_value) ctx.environment.assign(
-                    (param_name as string), // If original_error_value is defined, so is param_name
-                    original_error_value
-                );
-            } finally {
-
-                // If the catch block was not executed, we assume the block is tainted
-                // Taint must be propogated before executing finalizer block
-                if (!catch_block) {
-                    // Environment setup
-                        
-                    // Set error as tainted
-                    if (param_name) {
-                        ctx.environment.assign(param_name, {
-                            node: t.identifier(param_name),
-                            isTainted: true
-                        });
-                    }
-
-                    // Simplify block - Function executes in isolation so only taint is propogated
-                    catch_block = this.simplify_ambiguous_flow(handler.body as t.BlockStatement, ctx, { type: "CatchClause" }) as t.BlockStatement;
-
-                    // Reset environment
-                    if (original_error_value) ctx.environment.assign(
-                        (param_name as string), // If original_error_value is defined, so is param_name
-                        original_error_value
-                    );
-                }
-
-                // Execute finalizer block
-                if (node.finalizer) {
-                    finalizer_block = this.eval_as_stmt(node.finalizer, ctx) as t.BlockStatement;
-                }
-            }
-
-            if (!try_block) { // Error occurred. Error state must be retrieved
-                try_block = this.flags.error_state;
-            }
-
-            const catch_clause = t.catchClause(
-                param_name ? t.identifier(param_name) : undefined,
-                catch_block
+            // -------------------- TryStatement --------------------
+            // First, we simplify the block
+            let isolatedCtx = new ExecutionContext(
+                ctx.thisValue,
+                new Environment(new Map(), ctx.environment, true, false), // taint_parent_writes = true
+                "TryStatement"
             )
+
+            this.callstack.push(isolatedCtx);
+
+            // Execute the block
+            simplified_try_block = this.eval_as_stmt(node.block, isolatedCtx) as t.BlockStatement;
+
+            this.safe_pop_context(isolatedCtx);
+
+            // -------------------- CatchStatement --------------------
+            // Now, we simplify the except block in a similar fashion
+
+            if (node.handler) {
+
+                isolatedCtx = new ExecutionContext(
+                    ctx.thisValue,
+                    new Environment(new Map(), ctx.environment, true, false), // taint_parent_writes = true
+                    "CatchStatement"
+                )
+
+                this.callstack.push(isolatedCtx);
+
+                if (node.handler.param) {
+                    switch (node.handler.param.type) {
+                        case 'Identifier':
+                            let identity = node.handler.param as t.Identifier;
+                            // Assign the value to whatever context it exists in -> Taints variable in all reachable contexts
+                            isolatedCtx.environment.assign(identity.name,
+                                {
+                                    node: node.handler.param,
+                                    isTainted: true
+
+                                }
+                            )
+                            break;
+                        case 'ObjectPattern':
+                        case 'ArrayPattern':
+                            this.eval_as_stmt(t.assignmentExpression(
+                                '=', 
+                                node.handler.param,
+                                t.identifier('thisIdentifierWillNotBeFoundAndIsTainted')
+                            ), isolatedCtx);
+                            break;
+                        }
+                }
+
+                // Execute the block
+                simplified_catch_block = this.eval_as_stmt(node.handler.body, isolatedCtx) as t.BlockStatement;
+
+                this.safe_pop_context(isolatedCtx);
+            }
+
+            // -------------------- FinallyStatement --------------------
+            if (node.finalizer) {
+                simplified_finalizer = this.eval_as_stmt(node.finalizer, ctx) as t.BlockStatement;
+            }
+
 
             const try_stmt = t.tryStatement(
-                (try_block as t.BlockStatement),
-                catch_clause,
-                finalizer_block
-            )
-
-            return this.append_ast(try_stmt)
+                simplified_try_block,
+                node.handler && simplified_catch_block ? t.catchClause(
+                    node.handler.param,
+                    simplified_catch_block
+                ) : null,
+                simplified_finalizer ?? null
+            );
+            return this.append_ast(try_stmt);
         }
 
         // Jump Statements
