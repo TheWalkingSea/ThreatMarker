@@ -1,5 +1,14 @@
-var e = {
-    foo() {}
-}
+var obj = {
+    foo() {
+        return 42;
+    },
+    bar(x, y) {
+        return x + y;
+    }
+};
 
-e.foo();
+var result1 = obj.foo();
+var result2 = obj.bar(10, 20);
+
+result1;
+result2;
