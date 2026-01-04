@@ -1903,15 +1903,37 @@ export class TaintInterpreter {
             return this.append_ast(labeled_stmt);
         }
 
-        // if (t.isThrowStatement(node)) {
-        //     const arg = this.eval(node.argument, ctx) as TaintedLiteral;
+        if (t.isThrowStatement(node)) {
+            const arg = this.eval(node.argument, ctx) as TaintedLiteral;
 
-        //     const throw_stmt = t.throwStatement(get_repr(arg));
-        //     const ret = this.append_ast(throw_stmt);
+            // Try to find a TryStatement
+            let closest_try_stmt = null;
+            for (let i = this.callstack.length - 1; i >= 0; i--) {
+                closest_try_stmt = this.callstack[i];
+                if (closest_try_stmt.type === "TryStatement") {
+                    break;
+                }
+            }
 
-        //     throw arg;
-        //     return ret;
-        // }
+            // Not tainted
+            if (!ctx.environment.is_tainted_environment(closest_try_stmt?.environment)) {
+                if (arg.isTainted) {
+                    const { code } = generate(get_repr(arg), {
+                        retainLines: false,
+                        compact: true,
+                        comments: true
+                    })
+                    throw new Error(`A tainted exception occurred while deobfuscating: ${code}`);
+                } else {
+                    throw arg.value
+                }
+            }
+
+            // Tainted Environment -> Just return node
+            const throw_stmt = t.throwStatement(get_repr(arg));
+            const ret = this.append_ast(throw_stmt);
+            return ret;
+        }
 
         /**
          * {
