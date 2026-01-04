@@ -8,7 +8,7 @@ while (true) {
     } finally {
         finally_ran = 1;
     }
-    result = 99;  // Should never execute
+    result = 99;
 }
 
 result;
