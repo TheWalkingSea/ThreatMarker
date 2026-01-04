@@ -245,6 +245,11 @@ describe("SwitchStatement", () => {
     test('Untainted', test_ast('SwitchStatement/untainted'));
     test('Untainted Default', test_ast('SwitchStatement/untainted_default'));
     test('No Match', test_ast('SwitchStatement/nomatch'));
+    test('Empty Default', test_ast('SwitchStatement/empty_default'));
+    test('Nested', test_ast('SwitchStatement/nested'));
+    test('Labeled Break', test_ast('SwitchStatement/labeled_break'));
     test('Tainted SwitchCase', test_ast('SwitchStatement/tainted_switchcase'));
     test('Tainted Read', test_ast('SwitchStatement/tainted_read'));
+    test('Tainted Break', test_ast('SwitchStatement/tainted_local_break'));
+    test('Tainted Var Declaration', test_ast('SwitchStatement/tainted_vardecl'));
 });
