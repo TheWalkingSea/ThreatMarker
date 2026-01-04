@@ -205,7 +205,8 @@ describe("Member Expression", () => {
 describe("ObjectExpression", () => {
     test('Initialization Property Definition', test_ast('ObjectExpression/init_property'));
     test('Initialization Method Definition', test_ast('ObjectExpression/init_method'));
-    test('Initialization Spread Operator', test_ast('ObjectExpression/init_spread'));
+    test('Method Simplification', test_ast('ObjectExpression/init_method_simplification'));
+    test('Computed Method Key', test_ast('ObjectExpression/init_method_computed'));
     test('Non-Computed Access', test_ast('ObjectExpression/non_computed_access'));
 });
 describe("ReturnStatement", () => {
