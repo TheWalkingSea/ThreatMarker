@@ -1,20 +1,17 @@
 var a = 1;
-var b;
-var c;
-var d;
 
 switch (tainted) {
   case 1:
-    b = 2;
-    a = b;
+    var b = 2;
+    a = 2;
     break;
   case 2:
-    c = 3;
-    a = c;
+    var c = 3;
+    a = 3;
     break;
   default:
-    d = 4;
-    a = d;
+    var d = 4;
+    a = 4;
 }
 
 a;

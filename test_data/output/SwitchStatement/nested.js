@@ -4,7 +4,11 @@ var result = 0;
 
 {
   {
-    result = 12;
+    {
+      {
+        result = 12;
+      }
+    }
   }
 }
 
