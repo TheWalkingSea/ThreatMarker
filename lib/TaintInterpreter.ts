@@ -1786,9 +1786,12 @@ export class TaintInterpreter {
          * }
          */
         // Note: Do not test ReferenceException -> Assumed to be automatically tainted!
+        // Note: Need to copy tainted environment state beforehand to run the finally statement
         if (t.isTryStatement(node)) {
 
             let simplified_try_block, simplified_catch_block, simplified_finalizer;
+
+            const callstack_snapshot = [...this.callstack]; // For finalizer evaluation
 
             // -------------------- TryStatement --------------------
             // First, we simplify the block
@@ -1823,6 +1826,7 @@ export class TaintInterpreter {
                         case 'Identifier':
                             let identity = node.handler.param as t.Identifier;
                             // Assign the value to whatever context it exists in -> Taints variable in all reachable contexts
+                            isolatedCtx.environment.declare(identity.name); // identifier is block scoped!
                             isolatedCtx.environment.assign(identity.name,
                                 {
                                     node: node.handler.param,
@@ -1834,7 +1838,7 @@ export class TaintInterpreter {
                         case 'ObjectPattern':
                         case 'ArrayPattern':
                             this.eval_as_stmt(t.assignmentExpression(
-                                '=', 
+                                '=',
                                 node.handler.param,
                                 t.identifier('thisIdentifierWillNotBeFoundAndIsTainted')
                             ), isolatedCtx);
@@ -1849,8 +1853,21 @@ export class TaintInterpreter {
             }
 
             // -------------------- FinallyStatement --------------------
+            // CRITICAL: Finalizer MUST execute even if try/catch broke out of context
+            // This matches JavaScript semantics where finally always runs
             if (node.finalizer) {
+                // If try block broke out of context, we need to temporarily restore callstack
+                // to evaluate the finalizer, then break out again
+
+                const before_finalizer = [...this.callstack];
+
+                // Restore context for finalizer evaluation
+                this.callstack = callstack_snapshot;
+
                 simplified_finalizer = this.eval_as_stmt(node.finalizer, ctx) as t.BlockStatement;
+
+                // Restore broken state by reverting callstack
+                this.callstack = before_finalizer;
             }
 
 
