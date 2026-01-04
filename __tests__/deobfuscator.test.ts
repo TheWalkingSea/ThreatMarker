@@ -151,6 +151,11 @@ describe("TryStatement", () => {
     test('Tainted', test_ast('TryStatement/tainted'));
     test('Finally', test_ast('TryStatement/finally'));
     test('Try-Throw-Catch Test', test_ast('TryStatement/try_throw'));
+    test('Finally with Break', test_ast('TryStatement/finally_with_break'));
+    test('Finally with Continue', test_ast('TryStatement/finally_with_continue'));
+    test('Finally with Return', test_ast('TryStatement/finally_with_return'));
+    test('Finally with Labeled Break', test_ast('TryStatement/finally_with_labeled_break'));
+    test('Finally with Catch Break', test_ast('TryStatement/finally_with_catch_break'));
 });
 describe("BreakStatement", () => {
     test('Std Untainted', test_ast('BreakStatement/untainted'));
