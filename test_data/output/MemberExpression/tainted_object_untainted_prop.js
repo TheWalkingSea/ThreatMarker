@@ -10,5 +10,5 @@ arr[1][1] = document;
 document;
 
 var obj = document;
-obj["prop"] = "value";
+obj.prop = "value";
 obj.prop;
