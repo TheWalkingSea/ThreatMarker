@@ -2791,7 +2791,7 @@ export class TaintInterpreter {
          * }
          */
         if (t.isObjectExpression(node)) {
-            const obj = {}; // The literal representation
+            let obj = {}; // The literal representation
             let properties: Array<t.ObjectMethod | t.ObjectProperty | t.SpreadElement> = []; // The AST representation
             for (const property of node.properties) {
                 if (t.isObjectProperty(property)) {
@@ -2801,8 +2801,9 @@ export class TaintInterpreter {
                         const key = this.eval(property.key, ctx) as TaintedLiteral;
                         if (key.isTainted) { // Object could possibly overwrite another variable
 
-                            // Remove all existing ObjectProperties
-                            properties = properties.filter((value, i) => !t.isObjectProperty(value))
+                            // Remove all existing Properties -> could be overwritten!
+                            properties = []
+                            obj = {}
                             
                             properties.push(t.objectProperty(
                                 get_repr(key),           // Key
