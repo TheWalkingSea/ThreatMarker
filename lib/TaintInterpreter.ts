@@ -1236,12 +1236,27 @@ export class TaintInterpreter {
                     formatted_node = get_repr(root);
                 }
 
+                // Check if all properties are valid identifiers (for consistent computed flag)
+                const all_valid_identifiers = property_path.every(prop =>
+                    !prop.isTainted && typeof prop.value === 'string' && t.isValidIdentifier(prop.value)
+                );
+
                 for (let property of property_path) {
-                    formatted_node = t.memberExpression(
-                        formatted_node,
-                        get_repr(property),
-                        true // Always use computed style for consistency
-                    );
+                    if (all_valid_identifiers) {
+                        // All properties are valid identifiers - use dot notation
+                        formatted_node = t.memberExpression(
+                            formatted_node,
+                            t.identifier(property.value),
+                            false
+                        );
+                    } else {
+                        // At least one property is not a valid identifier - use bracket notation for all
+                        formatted_node = t.memberExpression(
+                            formatted_node,
+                            get_repr(property),
+                            true
+                        );
+                    }
                 }
 
                 formatted_node = formatted_node as t.MemberExpression;
