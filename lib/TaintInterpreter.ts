@@ -1576,7 +1576,6 @@ export class TaintInterpreter {
         if (t.isFunctionExpression(node)) {
             if (node.generator || node.async) throw new NotImplementedException("Generator or Async FunctionExpression is not supported");
             if (t.isRestElement(node.params[0]) || t.isPattern(node.params[0])) throw new NotImplementedException("RestElement and Patterns not supported for FunctionExpressions");
-            if (node.id && !t.isIdentifier(node.id)) throw new NotImplementedException(`FunctionExpression ID is of type ${typeof node.id} which is not supported`)
 
             let name = node.id ? node.id.name : null;
 
