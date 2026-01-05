@@ -2,7 +2,9 @@ var obj = {
   calculate(a, b) {
     var x = 5;
     var y = 10;
-    return a + b + 15;
+
+    // Reason it's not 15 is because `a + b` could result in a string
+    return a + b + 5 + 10;
   },
 
   greet(name) {
