@@ -2857,63 +2857,164 @@ export class TaintInterpreter {
                         );
                     }
                 } else if (t.isObjectMethod(property)) {
-                    // ObjectMethod: { foo() {}, get bar() {} }
-                    // Methods need to create runtime functions and AST nodes
+                    /**
+                     * {
+                     *     kind: "method" | "get" | "set";
+                     *     key: Expression | Identifier | StringLiteral | NumericLiteral | BigIntLiteral;
+                     *     params: Array<Identifier | Pattern | RestElement>;
+                     *     body: BlockStatement;
+                     *     computed: boolean;
+                     *     generator: boolean;
+                     *     async: boolean;
+                     *     decorators?: Array<Decorator> | null;
+                     * }
+                     */
 
-                    if (property.computed) {
-                        const key = this.eval(property.key, ctx) as TaintedLiteral;
+                    // ObjectMethod: { foo() {}, get bar() {}, set bar(v) {} }
+                    // Handle key similar to ObjectProperty, value similar to FunctionExpression
 
-                        // Create the AST node for the method
-                        properties.push(t.objectMethod(
-                            property.kind,
-                            get_repr(key),
-                            property.params,
-                            property.body,
-                            true  // computed
-                        ));
+                    if (property.generator || property.async) throw new NotImplementedException("Generator or Async ObjectMethod is not supported");
+                    if (t.isRestElement(property.params[0]) || t.isPattern(property.params[0])) throw new NotImplementedException("RestElement and Patterns not supported for ObjectMethod");
 
-                        // Add to runtime object if key is untainted
-                        if (!key.isTainted) {
-                            // Create runtime function
-                            const func_expr = t.functionExpression(
-                                null,  // anonymous
-                                property.params,
-                                property.body
-                            );
+                    // Create simplified function body (similar to FunctionExpression/FunctionDeclaration)
+                    const params = (property.params as Array<t.Identifier>).map((param) => param.name);
+                    const self = this; // We must save `this` because it is masked in the runner
 
-                            // TODO: Need to evaluate the function to get runtime value
-                            // For now, just add placeholder
-                            Object.defineProperty(obj, key.value, {
-                                value: func_expr,  // Placeholder - should be actual function
-                                writable: true,
-                                enumerable: true,
-                                configurable: true
+                    // Step 1: Creating the runner
+                    // Runner function (same as FunctionDeclaration)
+                    const runner = function(args: Array<TaintedLiteral>, parent_env: Environment) {
+                        const activation_record: Map<string, TaintedLiteral | IArguments> = new Map();
+                        for (let i = 0;i < params.length; i++) {
+                            activation_record.set(params[i], args[i]);
+                        }
+
+                        activation_record.set('arguments', {
+                            node: t.identifier('arguments'),
+                            isTainted: true
+                        });
+
+                        // Hoist all var declarations in the function body
+                        if (t.isBlockStatement(property.body)) {
+                            const hoistedVars = self.collectHoistedVars(property.body.body);
+                            hoistedVars.forEach(varName => {
+                                // Only hoist if not already a parameter
+                                if (!params.includes(varName) && varName !== 'arguments') {
+                                    activation_record.set(varName, {
+                                        value: undefined,
+                                        isTainted: false
+                                    });
+                                }
                             });
                         }
-                    } else {
-                        // Non-computed method key
-                        const key = property.key as t.Identifier;
 
-                        // Create the AST node for the method
+                        const env = new Environment(activation_record, parent_env, false, false);
+                        const exec_ctx = new ExecutionContext(self, env, 'ObjectMethod');
+                        self.callstack.push(exec_ctx);
+
+                        self.returnValue = {
+                            value: null,
+                            isTainted: false
+                        };
+
+                        const initial_return_stmt_flag = self.return_stmt_flag;
+                        self.return_stmt_flag = true;
+                        self.eval(property.body, exec_ctx);
+                        self.return_stmt_flag = initial_return_stmt_flag;
+
+                        // Remove ExecutionContext (only if it hasn't been popped by a return statement)
+                        self.safe_pop_context(exec_ctx);
+
+                        // If there was a return in a tainted environment, the return value is uncertain
+                        if (env.taint_parent_writes) {
+                            self.returnValue.isTainted = true;
+                        }
+
+                        // @ts-ignore
+                        return new.target ? self : self.returnValue;
+                    }
+
+                    const method_value = {
+                        value: runner,
+                        isTainted: false
+                    };
+
+                    // Step 2: Building the simplified AST representation
+                    const record: Map<string, TaintedLiteral> = new Map();
+                    for (let param of params) {
+                        record.set(param, {
+                            node: t.identifier(param),
+                            isTainted: true
+                        })
+                    }
+                    record.set('arguments', {
+                        node: t.identifier('arguments'),
+                        isTainted: true
+                    });
+
+                    const env = new Environment(record, null, false, false, true);
+                    const exec_ctx = new ExecutionContext(self, env, 'ObjectMethod');
+                    self.callstack.push(exec_ctx);
+
+                    const initial_return_stmt_flag = self.return_stmt_flag;
+                    self.return_stmt_flag = true;
+                    const simplified_body = self.eval(property.body, exec_ctx) as t.BlockStatement;
+                    self.return_stmt_flag = initial_return_stmt_flag;
+
+                    self.safe_pop_context(exec_ctx);
+
+
+                    // Step 3: Setting value
+                    // Handle key (similar to ObjectProperty)
+                    if (property.computed) { // { [a]() {} } - `a` must be computed
+                        const key = this.eval(property.key, ctx) as TaintedLiteral;
+
+                        if (key.isTainted) {
+                            // Remove all existing Properties -> could be overwritten!
+                            properties = [];
+                            obj = {}
+
+                            properties.push(t.objectMethod(
+                                property.kind,
+                                get_repr(key),
+                                property.params,
+                                simplified_body,
+                                true   // computed
+                            ));
+                        } else {
+                            const is_symbol = typeof key === 'symbol';
+                            const key_repr = is_symbol ? get_repr(key) : t.identifier(key.value.toString());
+                            properties.push(t.objectMethod(
+                                property.kind,
+                                key_repr,
+                                property.params,
+                                simplified_body,
+                                is_symbol  // computed = false (unless key is a symbol)
+                            ));
+
+                            Object.defineProperty(
+                                obj, 
+                                key.value, 
+                                {
+                                    value: method_value,
+                                    writable: true,
+                                    enumerable: true,
+                                    configurable: true
+                                }
+                            );
+                        }
+                    } else {
+                        // Non-computed key
+                        const key = property.key as t.Identifier;
                         properties.push(t.objectMethod(
                             property.kind,
                             key,
                             property.params,
-                            property.body,
+                            simplified_body,
                             false  // not computed
                         ));
 
-                        // Create runtime function
-                        const func_expr = t.functionExpression(
-                            null,  // anonymous
-                            property.params,
-                            property.body
-                        );
-
-                        // TODO: Need to evaluate the function to get runtime value
-                        // For now, just add placeholder
                         Object.defineProperty(obj, key.name, {
-                            value: func_expr,  // Placeholder - should be actual function
+                            value: method_value,
                             writable: true,
                             enumerable: true,
                             configurable: true
