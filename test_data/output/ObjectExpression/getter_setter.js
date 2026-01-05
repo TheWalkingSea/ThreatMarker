@@ -1,4 +1,5 @@
 var _value = 0;
+
 var obj = {
   get value() {
     return _value;
@@ -14,6 +15,7 @@ var result1 = obj.value;
 obj.value = 10;
 var result2 = obj.value;
 var result3 = obj.computed;
-result1;
-result2;
-result3;
+
+0;
+10;
+20;
