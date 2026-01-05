@@ -2812,11 +2812,14 @@ export class TaintInterpreter {
                                 false                    // shorthand
                             ));
                         } else { // Key is replaced with value and added to obj & properties
+                            const is_symbol = typeof key === 'symbol';
+                            const key_repr = is_symbol ? get_repr(key) : t.identifier(key.value.toString());
+
                             properties.push(t.objectProperty(
-                                get_repr(key),           // Key
-                                get_repr(value),         // value
-                                false,                    // computed
-                                false                    // shorthand
+                                key_repr,           // Key
+                                get_repr(value),    // value
+                                is_symbol,          // computed
+                                false               // shorthand
                             ));
 
                             Object.defineProperty(
