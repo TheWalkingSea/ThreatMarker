@@ -25,7 +25,7 @@ var mixed = {
 };
 
 1;
-document;
+mixed.b;
 3;
 
 var clean = {
