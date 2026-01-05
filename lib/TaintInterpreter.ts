@@ -1740,12 +1740,13 @@ export class TaintInterpreter {
          * }
          */
         if (t.isReturnStatement(node)) {
+            const RETURNABLE_STATEMENTS = ['FunctionDeclaration', 'FunctionExpression', 'ObjectMethod']
             if (node.argument) this.returnValue = this.eval(node.argument, ctx) as TaintedLiteral;
 
             // Find the function context we're returning from
             let func_exec_ctx: ExecutionContext | undefined;
             for (let i = this.callstack.length - 1; i >= 0; i--) {
-                if (this.callstack[i].type === 'FunctionExpression' || this.callstack[i].type === 'FunctionDeclaration') {
+                if (RETURNABLE_STATEMENTS.includes(this.callstack[i].type)) {
                     func_exec_ctx = this.callstack[i];
                     break;
                 }
@@ -1770,7 +1771,7 @@ export class TaintInterpreter {
                 // Pop contexts until we escape the function context
                 while (this.callstack.length > 0) {
                     const top = this.callstack.pop();
-                    if (!top || top.type === 'FunctionExpression' || top.type === 'FunctionDeclaration') {
+                    if (!top || RETURNABLE_STATEMENTS.includes(top.type)) {
                         break; // Stop after popping the function context
                     }
                 }
