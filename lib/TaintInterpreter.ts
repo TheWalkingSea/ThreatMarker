@@ -154,7 +154,8 @@ export class TaintInterpreter {
 
         const traverse = (n: t.Node) => {
             // Don't traverse into nested functions - they have their own scope
-            if (t.isFunctionDeclaration(n) || t.isFunctionExpression(n)) {
+            const HOISTABLE_STATEMENTS = ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'ObjectMethod'];
+            if (HOISTABLE_STATEMENTS.includes(n.type)) {
                 return;
             }
 
