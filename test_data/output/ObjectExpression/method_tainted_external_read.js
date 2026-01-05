@@ -1,0 +1,15 @@
+var tainted = document.value;
+var clean = 10;
+
+var obj = {
+  useExternal() {
+    return tainted + 5;
+  },
+  useClean() {
+    return 15;
+  }
+};
+var result1 = obj.useExternal();
+var result2 = (obj.useClean(), 15);
+result1;
+15;
