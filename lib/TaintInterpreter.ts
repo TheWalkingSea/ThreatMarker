@@ -1342,8 +1342,17 @@ export class TaintInterpreter {
                         const binary_op = operator_map[node.operator];
                         if (!binary_op) throw new NotImplementedException(node.operator);
 
+                        // Get representation for current_value
+                        // If current_value has no node/value (unknown tainted value), use the formatted member expression
+                        let current_value_repr;
+                        if (!current_value.hasOwnProperty('node') && !current_value.hasOwnProperty('value') && current_value.isTainted) {
+                            current_value_repr = formatted_node;
+                        } else {
+                            current_value_repr = get_repr(current_value);
+                        }
+
                         assigned_value = {
-                            node: t.binaryExpression(binary_op, get_repr(current_value), get_repr(right_id)),
+                            node: t.binaryExpression(binary_op, current_value_repr, get_repr(right_id)),
                             isTainted: true
                         };
                     }
