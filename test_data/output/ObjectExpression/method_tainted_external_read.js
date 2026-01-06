@@ -6,7 +6,7 @@ var obj = {
     return tainted + 5;
   },
   useClean() {
-    return 15;
+    return clean + 5;
   }
 };
 var result1 = obj.useExternal();

@@ -20,3 +20,4 @@ var result3 = obj.computed;
 result1;
 result2;
 result3;
+_value;

@@ -207,7 +207,16 @@ describe("ObjectExpression", () => {
     test('Initialization Method Definition', test_ast('ObjectExpression/init_method'));
     test('Method Simplification', test_ast('ObjectExpression/init_method_simplification'));
     test('Computed Method Key', test_ast('ObjectExpression/init_method_computed'));
+    test('Method External Write', test_ast('ObjectExpression/init_method_external_write'));
     test('Non-Computed Access', test_ast('ObjectExpression/non_computed_access'));
+    test('Tainted Property Values', test_ast('ObjectExpression/tainted_property_values'));
+    test('Getter and Setter Methods', test_ast('ObjectExpression/getter_setter'));
+    test('Tainted Computed Property Key', test_ast('ObjectExpression/tainted_computed_key'));
+    test('Shorthand with Tainted Values', test_ast('ObjectExpression/shorthand_tainted'));
+    test('Method with Tainted External Read', test_ast('ObjectExpression/method_tainted_external_read'));
+    test('Nested Object Expressions', test_ast('ObjectExpression/nested_objects'));
+    test('Tainted Method Computed Key', test_ast('ObjectExpression/tainted_method_computed_key'));
+    test('Empty Object', test_ast('ObjectExpression/empty_object'));
 });
 describe("ReturnStatement", () => {
     test('Tainted Environment Test', test_ast('ReturnStatement/taint_env'));

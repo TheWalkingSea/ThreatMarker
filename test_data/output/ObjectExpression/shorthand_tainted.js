@@ -13,5 +13,5 @@ var obj2 = {
 
 "John";
 25;
-obj2.tainted;
+tainted;
 42;

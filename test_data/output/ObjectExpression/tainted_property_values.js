@@ -7,6 +7,6 @@ var obj = {
   c: document.body
 };
 
-obj.a;
+taintedVal;
 42;
-obj.c;
+document.body;

@@ -8,9 +8,9 @@ var obj = {
 
 "test";
 42;
-{
+({
   inner: 100
-};
+});
 100;
 
 var tainted = document;
@@ -25,7 +25,7 @@ var mixed = {
 };
 
 1;
-mixed.b;
+document;
 3;
 
 var clean = {

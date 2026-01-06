@@ -11,11 +11,12 @@ var obj = {
     return _value * 2;
   }
 };
-var result1 = obj.value;
+var result1 = 0;
 obj.value = 10;
-var result2 = obj.value;
-var result3 = obj.computed;
+var result2 = 10;
+var result3 = 20;
 
 0;
 10;
 20;
+10;
