@@ -2724,7 +2724,7 @@ export class TaintInterpreter {
                 }
 
                 if (value?.isTainted && value?.node === undefined) {
-                    // Unknown node -> Tainted key
+                    // Unknown tainted value (no node, no value) -> create member expression node
                     const member_expr = t.memberExpression(
                         get_repr(object),
                         property,
@@ -2861,8 +2861,9 @@ export class TaintInterpreter {
          * }
          */
         if (t.isObjectExpression(node)) {
-            let obj = {}; // The literal representation
+            let obj: any = {}; // The literal representation
             let properties: Array<t.ObjectMethod | t.ObjectProperty | t.SpreadElement> = []; // The AST representation
+
             for (const property of node.properties) {
                 if (t.isObjectProperty(property)) {
                     const value = this.eval(property.value, ctx) as TaintedLiteral;
@@ -2910,6 +2911,19 @@ export class TaintInterpreter {
                         // { x } -> { x: x }; We strip off the shorthand if present (key = value = x)
                         // { x: y } or { "x": y }
                         const key = property.key;
+
+                        // Get the property name - could be Identifier, StringLiteral, NumericLiteral
+                        let propertyName: string;
+                        if (t.isIdentifier(key)) {
+                            propertyName = key.name;
+                        } else if (t.isStringLiteral(key)) {
+                            propertyName = key.value;
+                        } else if (t.isNumericLiteral(key)) {
+                            propertyName = key.value.toString();
+                        } else {
+                            throw new NotImplementedException(`Unsupported non-computed property key type: ${key.type}`);
+                        }
+
                         properties.push(t.objectProperty(
                             key,                     // key
                             get_repr(value),         // value
@@ -2919,7 +2933,7 @@ export class TaintInterpreter {
 
                         Object.defineProperty(
                             obj,
-                            key.name,
+                            propertyName,
                             {
                                 value,
                                 writable: true,
@@ -3338,6 +3352,7 @@ export class TaintInterpreter {
             const encapsulated_block = t.blockStatement(executed_stmts);
             return this.append_ast(encapsulated_block);
         }
+
         /**
          * {
          * }
