@@ -375,6 +375,8 @@ export class TaintInterpreter {
                     return t.variableDeclarator(t.identifier(id), init.node); // Gets added to AST by VariableDeclaration or alike
                 } else { // If constant add to env and assign identifier to const
                     ctx.environment.assign(id, {
+                        // We ignore sequence expression since we only want to save the value, and render the SequenceExpression once
+                        node: init?.node?.type !== 'SequenceExpression' ? init?.node : undefined,
                         value: init.value,
                         isTainted: false
                     });
