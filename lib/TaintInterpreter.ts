@@ -2681,6 +2681,19 @@ export class TaintInterpreter {
                     }
                 }
 
+                if (value?.isTainted && value?.node === undefined) {
+                    // Unknown node -> Tainted key
+                    const member_expr = t.memberExpression(
+                        get_repr(object),
+                        property,
+                        false
+                    )
+                    return {
+                        node: member_expr,
+                        isTainted: true
+                    }
+                }
+
                 // Not undefined
                 return value;
             }
@@ -2779,6 +2792,19 @@ export class TaintInterpreter {
                     return {
                         value: undefined,
                         isTainted: false
+                    }
+                }
+
+                if (value?.isTainted && value?.node === undefined) {
+                    // Unknown node -> Tainted key
+                    const member_expr = t.memberExpression(
+                        get_repr(object),
+                        property,
+                        false
+                    )
+                    return {
+                        node: member_expr,
+                        isTainted: true
                     }
                 }
 
