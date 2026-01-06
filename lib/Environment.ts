@@ -433,7 +433,7 @@ export class Environment {
         // If taint_parent_writes is true and object is in parent scope, taint the property
         if (this.taint_parent_writes && env !== this) {
             (target_object.value)[final_property.value] = {
-                node: propertyNode || value.node,
+                // node: propertyNode || value.node, // Do not set the node, it is "unknown"
                 isTainted: true
             };
             // __Set node__ on root object to prevent inlining when it contains tainted elements
