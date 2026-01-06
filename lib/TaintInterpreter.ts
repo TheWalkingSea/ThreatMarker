@@ -1399,7 +1399,7 @@ export class TaintInterpreter {
                     is_tainted = false;
 
                     // Compute the new value
-                    const computed_value = resolveAssignmentExpression(node.operator, current_value.value, right_id.value);
+                    const computed_value = resolveAssignmentExpression(node.operator, current_value?.value, right_id.value);
                     assigned_value = { value: computed_value, isTainted: false };
                 }
 
