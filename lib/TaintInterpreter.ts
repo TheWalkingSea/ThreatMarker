@@ -2674,6 +2674,14 @@ export class TaintInterpreter {
                         }
                     }
 
+                    if (value?.isTainted && value?.node === undefined) {
+                        // Unknown tainted value (no node, no value) -> create member expression node
+                        return {
+                            node: member_expr,
+                            isTainted: true
+                        }
+                    }
+
                     // Not undefined
                     return value;
                 }
@@ -2865,7 +2873,10 @@ export class TaintInterpreter {
 
                             // Remove all existing Properties -> could be overwritten!
                             obj = {}
-                            
+
+                            // Mark this object as having uncertain keys using a non-enumerable symbol
+                            obj[UNCERTAIN_KEYS_SYMBOL] = true;
+
                             properties.push(t.objectProperty(
                                 get_repr(key),           // Key
                                 get_repr(value),         // value
@@ -3050,6 +3061,9 @@ export class TaintInterpreter {
                         if (key.isTainted) {
                             // Remove all existing Properties -> could be overwritten!
                             obj = {}
+
+                            // Mark this object as having uncertain keys using a non-enumerable symbol
+                            obj[UNCERTAIN_KEYS_SYMBOL] = true;
 
                             properties.push(t.objectMethod(
                                 property.kind,
