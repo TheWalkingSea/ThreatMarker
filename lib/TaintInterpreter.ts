@@ -2804,7 +2804,6 @@ export class TaintInterpreter {
                         if (key.isTainted) { // Object could possibly overwrite another variable
 
                             // Remove all existing Properties -> could be overwritten!
-                            properties = []
                             obj = {}
                             
                             properties.push(t.objectProperty(
@@ -2990,7 +2989,6 @@ export class TaintInterpreter {
 
                         if (key.isTainted) {
                             // Remove all existing Properties -> could be overwritten!
-                            properties = [];
                             obj = {}
 
                             properties.push(t.objectMethod(
