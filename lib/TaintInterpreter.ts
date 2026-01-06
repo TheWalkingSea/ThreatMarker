@@ -1265,7 +1265,10 @@ export class TaintInterpreter {
 
                 // ========== STEP 2: Evaluate left side ==========
                 const left_object = this.eval(node_left.object, ctx) as TaintedLiteral;
-                const left_property = this.eval(node_left.property, ctx) as TaintedLiteral;
+                const left_property = node_left.computed ? this.eval(node_left.property, ctx) as TaintedLiteral : {
+                    value: (node_left.property as t.Identifier).name,
+                    isTainted: false
+                };
 
                 // ========== STEP 3: Handle cases where left side is tainted ==========
                 // Case 1: TAINTED[*] ?= *
