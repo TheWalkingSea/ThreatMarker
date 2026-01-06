@@ -2964,6 +2964,24 @@ export class TaintInterpreter {
 
                     self.safe_pop_context(exec_ctx);
 
+                    // Step 3: Define descriptor (based on kind)
+                    const descriptor: PropertyDescriptor = {
+                        enumerable: true,
+                        configurable: true
+                    }
+
+                    switch (property.kind) {
+                        case 'method':
+                            descriptor.value = method_value;
+                            descriptor.writable = true;
+                            break;
+                        case 'get':
+                            descriptor.get = () => runner([], this.callstack[this.callstack.length - 1].environment);
+                            break;
+                        case 'set':
+                            descriptor.set = (setter) => runner([setter], this.callstack[this.callstack.length - 1].environment);
+                            break;
+                    }
 
                     // Step 3: Setting value
                     // Handle key (similar to ObjectProperty)
@@ -2996,12 +3014,7 @@ export class TaintInterpreter {
                             Object.defineProperty(
                                 obj, 
                                 key.value, 
-                                {
-                                    value: method_value,
-                                    writable: true,
-                                    enumerable: true,
-                                    configurable: true
-                                }
+                                descriptor
                             );
                         }
                     } else {
@@ -3015,12 +3028,7 @@ export class TaintInterpreter {
                             false  // not computed
                         ));
 
-                        Object.defineProperty(obj, key.name, {
-                            value: method_value,
-                            writable: true,
-                            enumerable: true,
-                            configurable: true
-                        });
+                        Object.defineProperty(obj, key.name, descriptor);
                     }
                 } else if (t.isSpreadElement(property)) {
                     throw new NotImplementedException("SpreadElement has not been implemented into ObjectExpression");
