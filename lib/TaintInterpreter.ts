@@ -3,6 +3,7 @@ import { ExecutionContext } from "./ExecutionContext";
 import { NotImplementedException } from "./NotImplementedException";
 import { DeobfuscatorException } from "./DeobfuscatorException";
 import { ReferenceException } from "./ReferenceException";
+import { UNCERTAIN_KEYS_SYMBOL } from "./symbols";
 import * as t from '@babel/types';
 import { get_repr, Value, mergeConditionalBranchWrites } from './../utils/to_value';
 import generate from "@babel/generator";
@@ -2650,6 +2651,14 @@ export class TaintInterpreter {
                 } else { // UNTAINTED[UNTAINTED] -> Value!
                     const value = (object.value)[property.value];
                     if (value === undefined) {
+                        // Check if object has uncertain keys (tainted computed key)
+                        // If so, undefined property might actually be the tainted key
+                        if (object.value[UNCERTAIN_KEYS_SYMBOL]) {
+                            return {
+                                node: member_expr,
+                                isTainted: true
+                            }
+                        }
                         return {
                             value: undefined,
                             isTainted: false
@@ -2678,6 +2687,19 @@ export class TaintInterpreter {
                 // Not tainted -> Resolve
                 const value = (object.value)[property.name];
                 if (value === undefined) {
+                    // Check if object has uncertain keys (tainted computed key)
+                    // If so, undefined property might actually be the tainted key
+                    if (object.value[UNCERTAIN_KEYS_SYMBOL]) {
+                        const member_expr = t.memberExpression(
+                            get_repr(object),
+                            property,
+                            false
+                        )
+                        return {
+                            node: member_expr,
+                            isTainted: true
+                        }
+                    }
                     return {
                         value: undefined,
                         isTainted: false
@@ -2866,8 +2888,8 @@ export class TaintInterpreter {
                     }
                     else {
                         // { x } -> { x: x }; We strip off the shorthand if present (key = value = x)
-                        // { x: y }
-                        const key = (property.key as t.Identifier)
+                        // { x: y } or { "x": y }
+                        const key = property.key;
                         properties.push(t.objectProperty(
                             key,                     // key
                             get_repr(value),         // value
@@ -3293,6 +3315,9 @@ export class TaintInterpreter {
             const encapsulated_block = t.blockStatement(executed_stmts);
             return this.append_ast(encapsulated_block);
         }
+        /**
+         * {
+         * }
         
         throw new NotImplementedException(node.type)
     }
