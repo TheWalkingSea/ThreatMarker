@@ -136,6 +136,15 @@ describe("FunctionExpression", () => {
     test('Anonymous Functions', test_ast('FunctionExpression/anonymous_function'));
     test('For Loop -> Anonymous Functions', test_ast('FunctionExpression/forloop_anonymous'));
 });
+describe("ArrowFunctionExpression", () => {
+    test('Basic Arrow Functions', test_ast('ArrowFunctionExpression/basic_arrow'));
+    test('Lexical This Binding', test_ast('ArrowFunctionExpression/lexical_this'));
+    test('Nested Arrow Functions', test_ast('ArrowFunctionExpression/nested_arrows'));
+    test('No Arguments Object', test_ast('ArrowFunctionExpression/no_arguments'));
+    test('Array Methods with Arrows', test_ast('ArrowFunctionExpression/array_methods'));
+    test('Closure Scope', test_ast('ArrowFunctionExpression/closure_scope'));
+    test('Mixed Functions', test_ast('ArrowFunctionExpression/mixed_functions'));
+});
 describe("CallExpression", () => {
     test('CallExpression', test_ast('CallExpression/CallExpression'));
     test('Tainted Return Value', test_ast('CallExpression/tainted'));
