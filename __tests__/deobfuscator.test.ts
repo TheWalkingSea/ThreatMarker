@@ -256,6 +256,20 @@ describe("ForOfStatement", () => {
     test('Untainted - Hoisting Test', test_ast('ForOfStatement/untainted_multivardecl'));
     test('Tainted Var Declaration', test_ast('ForOfStatement/tainted_vardecl'));
 });
+describe("ForInStatement", () => {
+    test('Untainted ForInStatement', test_ast('ForInStatement/untainted'));
+    test('Tainted ForInStatement', test_ast('ForInStatement/tainted'));
+    test('ContinueStatement in ForInStatement', test_ast('ForInStatement/continue'));
+    test('BreakStatement in ForInStatement', test_ast('ForInStatement/break'));
+    test('Empty Body ForInStatement', test_ast('ForInStatement/empty_body'));
+    test('Nested ForInStatement', test_ast('ForInStatement/nested'));
+    test('Tainted Break in ForInStatement', test_ast('ForInStatement/tainted_break'));
+    test('Tainted Break II', test_ast('ForInStatement/tainted_local_break_continue'));
+    test('Empty Object ForInStatement', test_ast('ForInStatement/empty_object'));
+    test('Labeled Break in ForInStatement', test_ast('ForInStatement/labeled_break'));
+    test('Untainted - Hoisting Test', test_ast('ForInStatement/untainted_multivardecl'));
+    test('Tainted Var Declaration', test_ast('ForInStatement/tainted_vardecl'));
+});
 describe("SwitchStatement", () => {
     test('Untainted', test_ast('SwitchStatement/untainted'));
     test('Untainted Default', test_ast('SwitchStatement/untainted_default'));
