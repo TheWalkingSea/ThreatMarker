@@ -1233,6 +1233,9 @@ export class TaintInterpreter {
                 let formatted_node;
                 if (root_identifier) {
                     formatted_node = current_node as t.Identifier;
+                } else if (t.isThisExpression(current_node)) {
+                    // Special case for 'this' - use the thisExpression node directly
+                    formatted_node = t.thisExpression();
                 } else {
                     let root = this.eval(current_node, ctx) as TaintedLiteral;
                     formatted_node = get_repr(root);
