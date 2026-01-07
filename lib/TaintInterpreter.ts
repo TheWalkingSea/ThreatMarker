@@ -2799,6 +2799,132 @@ export class TaintInterpreter {
 
         /**
          * {
+         *     left: VariableDeclaration | LVal,
+         *     right: Expression,
+         *     body: Statement
+         * }
+         */
+        // Note: Need to test when `left` is of type LVal
+        if (t.isForInStatement(node)) {
+            const object = this.eval(node.right, ctx) as TaintedLiteral;
+
+            // Untainted For-In Loop - try iteration first
+            let block_stmts: t.Statement[] = [];
+
+            const env_1 = new Environment(new Map(), ctx.environment, false, false, false);
+            const exec_ctx_1 = new ExecutionContext(undefined, env_1, 'ForInStatement');
+            this.callstack.push(exec_ctx_1);
+
+            // Only iterate if object is not tainted
+            if (!object.isTainted) {
+                const keys = Object.keys(object.value);
+
+                for (let i = 0; i < keys.length && !exec_ctx_1.environment.is_tainted(); i++) {
+                    const key = keys[i];
+
+                    // Assign loop variable
+                    if (t.isVariableDeclaration(node.left)) {
+                        const id = (node.left.declarations[0].id as t.Identifier).name;
+                        // With hoisting, the variable is already declared in parent scope
+                        // Just assign the value to it (don't create a local shadow)
+                        ctx.environment.assign(id, {
+                            value: key,
+                            isTainted: false
+                        });
+                    } else {
+                        // For LVal (bare identifier), use AssignmentExpression pattern
+                        const assignment = t.assignmentExpression('=', node.left as t.LVal, t.stringLiteral(key));
+                        // Evaluate assignment to bind variable, but don't add to AST
+                        this.eval(assignment, exec_ctx_1);
+                    }
+
+                    // Evaluate body
+                    const evaluated_block = this.eval_as_stmt(node.body, exec_ctx_1) as t.BlockStatement | undefined;
+
+                    // Only push non-empty blocks
+                    if (evaluated_block) {
+                        block_stmts.push(evaluated_block);
+                    }
+
+                    if (exec_ctx_1 !== this.callstack[this.callstack.length - 1]) {
+                        // Context was popped - either break or continue
+                        if (this.flags.continue_target === exec_ctx_1) {
+                            // Continue targeting this loop: re-push context and continue loop
+                            this.flags.continue_target = null;
+                            this.callstack.push(exec_ctx_1);
+                        } else {
+                            // Break, return, or continue targeting outer loop: exit this loop
+                            break;
+                        }
+                    }
+                }
+            }
+
+            this.safe_pop_context(exec_ctx_1);
+
+            // Tainted For-In Loop - check AFTER trying untainted
+            if (object.isTainted || exec_ctx_1.environment.is_tainted()) {
+                // We must update unchanged_variables through a first pass, then deobfuscate the code
+                const env = new Environment(new Map(), ctx.environment, true, false, true);
+                const exec_ctx = new ExecutionContext(undefined, env, 'ForInStatement');
+
+                // Run body until idempotent
+                let body: t.Statement | undefined;
+                while (true) {
+                    this.callstack.push(exec_ctx);
+
+                    env.getLocalRecord().clear();
+
+                    // Re-declare/assign the loop variable as tainted after clearing
+
+                    if (t.isVariableDeclaration(node.left)) {
+                        const id = (node.left.declarations[0].id as t.Identifier).name;
+                        env.assign(id, {
+                            node: t.identifier(id),
+                            isTainted: true
+                        });
+                    } else {
+                        // LVal case - use AssignmentExpression
+                        const assignment = t.assignmentExpression('=', node.left as t.LVal, t.identifier('thisIdentifierWillNotBeFoundAndIsTainted'));
+                        this.eval(assignment, exec_ctx);
+                    }
+
+                    const initial_return_stmt_flag = this.return_stmt_flag;
+                    this.return_stmt_flag = true;
+
+                    const newbody = this.eval(node.body, exec_ctx) as t.Statement;
+                    this.return_stmt_flag = initial_return_stmt_flag;
+
+                    // Check idempotency
+                    // @ts-ignore
+                    if (body && t.isNodesEquivalent(body, newbody)) {
+                        break;
+                    }
+                    body = newbody;
+
+                    this.safe_pop_context(exec_ctx);
+                }
+
+                const for_in_stmt = t.forInStatement(
+                    node.left,
+                    get_repr(object),
+                    body!
+                );
+
+                return this.append_ast(for_in_stmt);
+            }
+
+            // Not tainted - output unrolled blocks
+            if (block_stmts.length === 0) {
+                return;
+            }
+
+            const encapsulated_blocks = t.blockStatement(block_stmts);
+            return this.append_ast(encapsulated_blocks);
+        }
+
+        /**
+         * {
          *     elements: Array<null | Expression | SpreadElement>
          * }
          */
