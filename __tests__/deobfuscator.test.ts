@@ -268,3 +268,10 @@ describe("SwitchStatement", () => {
     test('Tainted Break', test_ast('SwitchStatement/tainted_local_break'));
     test('Tainted Var Declaration', test_ast('SwitchStatement/tainted_vardecl'));
 });
+describe("ThisExpression", () => {
+    test('Implicit Binding - Method Call', test_ast('ThisExpression/method_call'));
+    test('Explicit Binding - .apply()', test_ast('ThisExpression/apply'));
+    test('Explicit Binding - .call()', test_ast('ThisExpression/call'));
+    test('Explicit Binding - .bind()', test_ast('ThisExpression/bind'));
+    test('Default Binding - Unbound Call', test_ast('ThisExpression/default_bind'));
+});
