@@ -1469,7 +1469,7 @@ export class TaintInterpreter {
             const parent_env = ctx.environment; // Runner will be set in a temporary environment
             
             // This function will encapsulate the functionality of the actual function, note that this is not the code that is being simplified, but simply used to be executed
-            const runner = function(args: Array<TaintedLiteral>, parent_env: Environment) {
+            const runner = function(args: Array<TaintedLiteral>, parent_env: Environment, thisValue?: any) {
 
                 // Define parameters
                 const activation_record: Map<string, TaintedLiteral | IArguments> = new Map();
@@ -1502,8 +1502,8 @@ export class TaintInterpreter {
                 // Add new ExecutionContext
                 const env = new Environment(activation_record, parent_env, false, false);
 
-                // @ts-ignore - Ignore `this` error
-                const exec_ctx = new ExecutionContext(self, env, 'FunctionExpression'); // When executed, it will be in context of a FunctionExpression
+                // Use the explicitly passed thisValue (object for method calls, undefined for standalone)
+                const exec_ctx = new ExecutionContext(thisValue, env, 'FunctionExpression');
                 self.callstack.push(exec_ctx);
 
                 self.returnValue = {
@@ -1553,7 +1553,7 @@ export class TaintInterpreter {
 
             // Ran in isolation => parent_env = null
             const env = new Environment(record, null, false, false, true);
-            const exec_ctx = new ExecutionContext(self, env, 'FunctionDeclaration');
+            const exec_ctx = new ExecutionContext(undefined, env, 'FunctionDeclaration');
             self.callstack.push(exec_ctx);
 
             // Run block in isolation
@@ -1600,7 +1600,7 @@ export class TaintInterpreter {
             const parent_env = ctx.environment;
 
             // Runner function (same as FunctionDeclaration)
-            const runner = function(args: Array<TaintedLiteral>, parent_env: Environment) {
+            const runner = function(args: Array<TaintedLiteral>, parent_env: Environment, thisValue?: any) {
                 const activation_record: Map<string, TaintedLiteral | IArguments> = new Map();
                 for (let i = 0;i < params.length; i++) {
                     activation_record.set(params[i], args[i]);
@@ -1626,7 +1626,8 @@ export class TaintInterpreter {
                 }
 
                 const env = new Environment(activation_record, parent_env, false, false);
-                const exec_ctx = new ExecutionContext(self, env, 'FunctionExpression');
+                // Use the explicitly passed thisValue
+                const exec_ctx = new ExecutionContext(thisValue, env, 'FunctionExpression');
                 self.callstack.push(exec_ctx);
 
                 self.returnValue = {
@@ -1665,7 +1666,7 @@ export class TaintInterpreter {
             });
 
             const env = new Environment(record, null, false, false, true);
-            const exec_ctx = new ExecutionContext(self, env, 'FunctionExpression');
+            const exec_ctx = new ExecutionContext(undefined, env, 'FunctionExpression');
             self.callstack.push(exec_ctx);
 
             const initial_return_stmt_flag = self.return_stmt_flag;
@@ -1701,6 +1702,16 @@ export class TaintInterpreter {
         // Note: Embed tainted variables in the sequence expression
         // Despite being tainted, they still have a visual representation
         if (t.isCallExpression(node)) {
+            // Determine thisValue for the function call
+            let thisValue: any = undefined; // Default for standalone calls
+
+            // If callee is a MemberExpression, extract the object for implicit binding
+            if (t.isMemberExpression(node.callee) || t.isOptionalMemberExpression(node.callee)) {
+                const object_tl = this.eval(node.callee.object, ctx) as TaintedLiteral;
+                // Use the object's value as thisValue (even if object is tainted, we use its value)
+                thisValue = object_tl.value;
+            }
+
             // Evaluate the callee to get the function
             const callee_tl = this.eval(node.callee, ctx) as TaintedLiteral;
 
@@ -1715,9 +1726,69 @@ export class TaintInterpreter {
             // Evaluate arguments
             const args = node.arguments.map((n) => this.eval(n, ctx) as TaintedLiteral);
 
-            // Call the function
+            // Implementing .apply, .call, and .bind manually
+            let result: TaintedLiteral;
             const func = callee_tl.value as Function;
-            const result: TaintedLiteral = func(args, ctx.environment);
+
+            if (t.isMemberExpression(node.callee) && !node.callee.computed) {
+                const methodName = (node.callee.property as t.Identifier).name;
+
+                if (methodName === 'apply' || methodName === 'call' || methodName === 'bind') {
+                    // Get the actual function being called (the object of the member expression)
+                    const func_obj_tl = this.eval(node.callee.object, ctx) as TaintedLiteral;
+                    const actual_func = func_obj_tl.value as Function;
+
+                    if (methodName === 'apply') {
+                        // apply(thisArg, argsArray)
+                        const thisArg = args[0]?.value;
+                        const argsArray = args[1]?.value || [];
+
+                        // Convert argsArray to TaintedLiterals if needed
+                        const tainted_args = Array.isArray(argsArray)
+                            ? argsArray.map(arg => arg?.isTainted !== undefined ? arg : { value: arg, isTainted: false })
+                            : [];
+
+                        result = actual_func(tainted_args, ctx.environment, thisArg);
+                    } else if (methodName === 'call') {
+                        // call(thisArg, arg1, arg2, ...)
+                        const thisArg = args[0]?.value;
+                        const call_args = args.slice(1);
+                        result = actual_func(call_args, ctx.environment, thisArg);
+                    } else { // bind
+                        // bind(thisArg, arg1, arg2, ...) - returns a new function with bound this and partial args
+                        const boundThisArg = args[0]?.value;
+                        const boundArgs = args.slice(1);
+
+                        // Create a new bound function
+                        const bound_func = function(callArgs: Array<TaintedLiteral>, parent_env: Environment, _thisValue?: any) {
+                            // Combine bound args with call-time args
+                            const combined_args = [...boundArgs, ...callArgs];
+                            // Call the original function with the bound thisValue
+                            return actual_func(combined_args, parent_env, boundThisArg);
+                        };
+
+                        // For .bind(), we return the simplified call expression directly
+                        // (not a sequence expression) because bind returns a function
+                        const simplified_bind_call = t.callExpression(
+                            node.callee,
+                            args.map((arg) => get_repr(arg))
+                        );
+
+                        // Return with node representation and the bound function value
+                        return {
+                            node: simplified_bind_call,
+                            value: bound_func,
+                            isTainted: false
+                        };
+                    }
+                } else {
+                    // Regular function call (our runner functions)
+                    result = func(args, ctx.environment, thisValue);
+                }
+            } else {
+                // Regular function call (our runner functions)
+                result = func(args, ctx.environment, thisValue);
+            }
 
             // Rebuild the call expression with simplified arguments
             const simplified_call = t.callExpression(
@@ -1729,7 +1800,7 @@ export class TaintInterpreter {
             if (!result.isTainted) {
                 const seq_expr = t.sequenceExpression([
                     simplified_call,
-                    // Do not use get_repr since we do not want the 
+                    // Do not use get_repr since we do not want the
                     // nodal representation, just the pure Literal value
                     Value(result.value)
                 ]);
@@ -1927,7 +1998,7 @@ export class TaintInterpreter {
 
             // Create new ExecutionContext with the label set
             const env = new Environment(new Map(), ctx.environment);
-            const exec_ctx = new ExecutionContext(this, env, "LabeledStatement", label);
+            const exec_ctx = new ExecutionContext(undefined, env, "LabeledStatement", label);
             this.callstack.push(exec_ctx);
 
             const body = this.eval_as_stmt(node.body, exec_ctx)
@@ -2112,7 +2183,7 @@ export class TaintInterpreter {
             let block_stmts: t.Statement[] = [];
 
             const env_1 = new Environment(new Map(), ctx.environment, false, false, false);
-            const exec_ctx_1 = new ExecutionContext(this, env_1, 'WhileStatement');
+            const exec_ctx_1 = new ExecutionContext(undefined, env_1, 'WhileStatement');
             this.callstack.push(exec_ctx_1);
 
             while (!test.isTainted && !exec_ctx_1.environment.is_tainted() && test.value) { // Quit if test is taint or test is False
@@ -2146,7 +2217,7 @@ export class TaintInterpreter {
             if (test.isTainted || exec_ctx_1.environment.is_tainted()) {
                 // We must update unchanged_variables through a first pass, then deobfuscate the code
                 const env = new Environment(new Map(), ctx.environment, true, false, true);
-                const exec_ctx = new ExecutionContext(this, env, 'WhileStatement');
+                const exec_ctx = new ExecutionContext(undefined, env, 'WhileStatement');
 
                 // Run block in isolation until the function is idempotent
                 // This is because a variable may be write-tainted when referenced previously (and not tainted previously)
@@ -2210,7 +2281,7 @@ export class TaintInterpreter {
             let block_stmts: t.Statement[] = [];
 
             const env_1 = new Environment(new Map(), ctx.environment, false, false, false);
-            const exec_ctx_1 = new ExecutionContext(this, env_1, 'DoWhileStatement');
+            const exec_ctx_1 = new ExecutionContext(undefined, env_1, 'DoWhileStatement');
             this.callstack.push(exec_ctx_1);
 
             // Execute body at least once
@@ -2245,7 +2316,7 @@ export class TaintInterpreter {
             if (test.isTainted || exec_ctx_1.environment.is_tainted()) {
                 // We must update unchanged_variables through a first pass, then deobfuscate the code
                 const env = new Environment(new Map(), ctx.environment, true, false, true);
-                const exec_ctx = new ExecutionContext(this, env, 'DoWhileStatement');
+                const exec_ctx = new ExecutionContext(undefined, env, 'DoWhileStatement');
 
                 // Run block in isolation until the function is idempotent
                 // This is because a variable may be write-tainted when referenced previously (and not tainted previously)
@@ -2308,7 +2379,7 @@ export class TaintInterpreter {
             let block_stmts: t.Statement[] = [];
 
             const env_1 = new Environment(new Map(), ctx.environment, false, false, false);
-            const exec_ctx_1 = new ExecutionContext(this, env_1, 'ForStatement');
+            const exec_ctx_1 = new ExecutionContext(undefined, env_1, 'ForStatement');
             this.callstack.push(exec_ctx_1);
 
             // Execute init and capture it for output
@@ -2389,7 +2460,7 @@ export class TaintInterpreter {
             if (test.isTainted || exec_ctx_1.environment.is_tainted()) {
                 // We must update unchanged_variables through a first pass, then deobfuscate the code
                 const env = new Environment(new Map(), ctx.environment, true, false, true);
-                const exec_ctx = new ExecutionContext(this, env, 'ForStatement');
+                const exec_ctx = new ExecutionContext(undefined, env, 'ForStatement');
 
                 // Execute init in parent context so variables are accessible outside the loop
                 let init_stmt: t.VariableDeclaration | t.Expression | null = null;
@@ -2486,7 +2557,7 @@ export class TaintInterpreter {
             let block_stmts: t.Statement[] = [];
             
             const env_1 = new Environment(new Map(), ctx.environment, false, false, false);
-            const exec_ctx_1 = new ExecutionContext(this, env_1, 'ForOfStatement');
+            const exec_ctx_1 = new ExecutionContext(undefined, env_1, 'ForOfStatement');
             this.callstack.push(exec_ctx_1);
 
             // Only iterate if iterable is not tainted
@@ -2544,7 +2615,7 @@ export class TaintInterpreter {
             if (iterable.isTainted || exec_ctx_1.environment.is_tainted()) {
                 // We must update unchanged_variables through a first pass, then deobfuscate the code
                 const env = new Environment(new Map(), ctx.environment, true, false, true);
-                const exec_ctx = new ExecutionContext(this, env, 'ForOfStatement');
+                const exec_ctx = new ExecutionContext(undefined, env, 'ForOfStatement');
 
                 // Run body until idempotent
                 let body: t.Statement | undefined;
@@ -2702,7 +2773,16 @@ export class TaintInterpreter {
                 }
 
                 // Not tainted -> Resolve
-                const value = (object.value)[property.name];
+                let value = (object.value)[property.name];
+
+                // Check if value is a native property (not a TaintedLiteral) and wrap it
+                if (value !== undefined && value?.isTainted === undefined) {
+                    value = {
+                        value: value,
+                        isTainted: false
+                    };
+                }
+
                 if (value === undefined) {
                     // Check if object has uncertain keys (tainted computed key)
                     // If so, undefined property might actually be the tainted key
@@ -2800,7 +2880,16 @@ export class TaintInterpreter {
                         isTainted: true
                     }
                 } else { // UNTAINTED[UNTAINTED] -> Value!
-                    const value = (object.value)[property.value];
+                    let value = (object.value)[property.value];
+
+                    // Check if value is a native property (not a TaintedLiteral) and wrap it
+                    if (value !== undefined && value?.isTainted === undefined) {
+                        value = {
+                            value: value,
+                            isTainted: false
+                        };
+                    }
+
                     if (value === undefined) {
                         return {
                             value: undefined,
@@ -2829,7 +2918,16 @@ export class TaintInterpreter {
                 }
 
                 // Not tainted -> Resolve
-                const value = (object.value)[property.name];
+                let value = (object.value)[property.name];
+
+                // Check if value is a native property (not a TaintedLiteral) and wrap it
+                if (value !== undefined && value?.isTainted === undefined) {
+                    value = {
+                        value: value,
+                        isTainted: false
+                    };
+                }
+
                 if (value === undefined) {
                     return {
                         value: undefined,
@@ -2968,7 +3066,7 @@ export class TaintInterpreter {
 
                     // Step 1: Creating the runner
                     // Runner function (same as FunctionDeclaration)
-                    const runner = function(args: Array<TaintedLiteral>, parent_env: Environment) {
+                    const runner = function(args: Array<TaintedLiteral>, parent_env: Environment, thisValue?: any) {
                         const activation_record: Map<string, TaintedLiteral | IArguments> = new Map();
                         for (let i = 0;i < params.length; i++) {
                             activation_record.set(params[i], args[i]);
@@ -2994,7 +3092,8 @@ export class TaintInterpreter {
                         }
 
                         const env = new Environment(activation_record, parent_env, false, false);
-                        const exec_ctx = new ExecutionContext(self, env, 'ObjectMethod');
+                        // Use the explicitly passed thisValue
+                        const exec_ctx = new ExecutionContext(thisValue, env, 'ObjectMethod');
                         self.callstack.push(exec_ctx);
 
                         self.returnValue = {
@@ -3038,7 +3137,7 @@ export class TaintInterpreter {
                     });
 
                     const env = new Environment(record, null, false, false, true);
-                    const exec_ctx = new ExecutionContext(self, env, 'ObjectMethod');
+                    const exec_ctx = new ExecutionContext(undefined, env, 'ObjectMethod');
                     self.callstack.push(exec_ctx);
 
                     const initial_return_stmt_flag = self.return_stmt_flag;
@@ -3158,7 +3257,7 @@ export class TaintInterpreter {
                 const env_1 = new Environment(new Map(), ctx.environment, false, false, false);
                 // While SwitchStatement is the appropriate context name,
                 //  we use the same execution context for SwitchCase later
-                const exec_ctx_1 = new ExecutionContext(this, env_1, 'SwitchCase');
+                const exec_ctx_1 = new ExecutionContext(undefined, env_1, 'SwitchCase');
 
                 this.callstack.push(exec_ctx_1);
 
@@ -3260,7 +3359,7 @@ export class TaintInterpreter {
 
                     // Evaluate each case's consequent with capture_parent_writes enabled
                     const case_env = new Environment(new Map(), ctx.environment, true, false, false, true);
-                    const case_exec_ctx = new ExecutionContext(this, case_env, 'SwitchCase');
+                    const case_exec_ctx = new ExecutionContext(undefined, case_env, 'SwitchCase');
 
                     // Run consequent until idempotent
                     let consequent: t.Statement[] = [];
@@ -3356,6 +3455,27 @@ export class TaintInterpreter {
         /**
          * {
          * }
+         */
+        if (t.isThisExpression(node)) {
+            // Search through callstack from end to start for a set thisValue
+            // thisValue is undefined when not explicitly set (default for interpreter)
+            for (let i = this.callstack.length - 1; i >= 0; i--) {
+                const execCtx = this.callstack[i];
+                if (execCtx.thisValue !== undefined) {
+                    // Found a set thisValue
+                    return {
+                        value: execCtx.thisValue,
+                        isTainted: false
+                    };
+                }
+            }
+
+            // No thisValue found - global context, return tainted
+            return {
+                node: t.thisExpression(),
+                isTainted: true
+            };
+        }
         
         throw new NotImplementedException(node.type)
     }
