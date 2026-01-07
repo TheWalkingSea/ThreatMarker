@@ -213,7 +213,6 @@ export class TaintInterpreter {
      * @returns {TaintedLiteral | void} - Returns a TaintedLiteral most the time, void when at the bottom of the tree. t.Node is to prevent type errors but will never be type t.Node
      */
     public eval(node: t.Node, ctx: ExecutionContext): t.Node | TaintedLiteral | void  {
-        
         /**
          * {
          *    body: Statement[],
@@ -1524,8 +1523,9 @@ export class TaintInterpreter {
                     self.returnValue.isTainted = true;
                 }
 
-                // @ts-ignore - Ignore `this` error
-                return new.target ? self : self.returnValue; // When ran with new, return this
+                // Always return the returnValue
+                // NewExpression handler will decide whether to use returnValue or the new instance
+                return self.returnValue;
             }
             if (name) {
                 ctx.environment.declare(name);
@@ -1648,8 +1648,9 @@ export class TaintInterpreter {
                     self.returnValue.isTainted = true;
                 }
 
-                // @ts-ignore
-                return new.target ? self : self.returnValue;
+                // Always return the returnValue
+                // NewExpression handler will decide whether to use returnValue or the new instance
+                return self.returnValue;
             }
 
             // Build simplified body
@@ -1816,6 +1817,69 @@ export class TaintInterpreter {
                 node: simplified_call,
                 value: result.value,
                 isTainted: true
+            };
+        }
+
+        /**
+         * {
+         *     callee: Expression,
+         *     arguments: Array<Expression | SpreadElement>,
+         *     optional?: boolean | null
+         * }
+         */
+        if (t.isNewExpression(node)) {
+            // Evaluate the constructor function
+            const constructor_tl = this.eval(node.callee, ctx) as TaintedLiteral;
+
+            // Evaluate arguments
+            const args = node.arguments.map((n) => this.eval(n, ctx) as TaintedLiteral);
+
+            // If constructor is tainted, return tainted new expression
+            if (constructor_tl.isTainted) {
+                const new_expr = t.newExpression(
+                    node.callee,
+                    args.map((arg) => get_repr(arg))
+                )
+                return {
+                    node: new_expr,
+                    isTainted: true
+                };
+            }
+
+            // Create a new empty object that will be `this`
+            const newInstance: any = {};
+
+            if (!(constructor_tl.value instanceof Function)) {
+                throw new NotImplementedException('Constructors that are not functions are not supported');
+            }
+
+            // Call the constructor with the new object as `this`
+            const constructor_func = constructor_tl.value as Function;
+            const result: TaintedLiteral = constructor_func(args, ctx.environment, newInstance);
+
+            // Handle constructor return value:
+            // - If constructor returns an object, use that
+            // - If constructor returns a primitive (or nothing), use the newInstance
+            let finalInstance: any;
+            if (result.value !== null && typeof result.value === 'object') {
+                // Constructor returned an object - use it
+                finalInstance = result.value;
+            } else {
+                // Constructor returned primitive or undefined - use newInstance
+                finalInstance = newInstance;
+            }
+
+            // Rebuild the new expression with simplified arguments
+            const simplified_new = t.newExpression(
+                node.callee,
+                args.map((arg) => get_repr(arg))
+            );
+
+            // Return the instance
+            return {
+                node: simplified_new,
+                value: finalInstance,
+                isTainted: false
             };
         }
 
@@ -2729,7 +2793,16 @@ export class TaintInterpreter {
                         isTainted: true
                     }
                 } else { // UNTAINTED[UNTAINTED] -> Value!
-                    const value = (object.value)[property.value];
+                    let value = (object.value)[property.value];
+
+                    // Check if value is a native property (not a TaintedLiteral) and wrap it
+                    if (value !== undefined && value?.isTainted === undefined) {
+                        value = {
+                            value: value,
+                            isTainted: false
+                        };
+                    }
+
                     if (value === undefined) {
                         // Check if object has uncertain keys (tainted computed key)
                         // If so, undefined property might actually be the tainted key
@@ -3114,8 +3187,9 @@ export class TaintInterpreter {
                             self.returnValue.isTainted = true;
                         }
 
-                        // @ts-ignore
-                        return new.target ? self : self.returnValue;
+                        // Always return the returnValue
+                        // NewExpression handler will decide whether to use returnValue or the new instance
+                        return self.returnValue;
                     }
 
                     const method_value = {
@@ -3476,7 +3550,7 @@ export class TaintInterpreter {
                 isTainted: true
             };
         }
-        
+
         throw new NotImplementedException(node.type)
     }
 }
