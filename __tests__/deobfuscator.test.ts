@@ -280,3 +280,12 @@ describe("ThisExpression", () => {
     test('Explicit Binding - .bind()', test_ast('ThisExpression/bind'));
     test('Default Binding - Unbound Call', test_ast('ThisExpression/default_bind'));
 });
+describe("TemplateLiteral", () => {
+    test('Simple Template Literal', test_ast('TemplateLiteral/simple'));
+    test('Untainted Expressions', test_ast('TemplateLiteral/untainted'));
+    test('Tainted Expression', test_ast('TemplateLiteral/tainted'));
+    test('Mixed Tainted and Untainted', test_ast('TemplateLiteral/mixed'));
+    test('Nested Template Literal', test_ast('TemplateLiteral/nested'));
+    test('Template with Expressions', test_ast('TemplateLiteral/expression'));
+    test('Multiline Template', test_ast('TemplateLiteral/multiline'));
+});
