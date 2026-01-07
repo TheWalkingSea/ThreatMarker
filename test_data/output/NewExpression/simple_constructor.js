@@ -2,5 +2,5 @@ function MyObject(val) {
   this.val = val;
 }
 
-const instance = new MyObject(42);
-instance.val;
+var instance = new MyObject(42);
+42;

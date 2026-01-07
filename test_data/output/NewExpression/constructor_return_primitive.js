@@ -3,5 +3,5 @@ function MyObject(val) {
   return 100;
 }
 
-const instance = new MyObject(42);
+var instance = new MyObject(42);
 42;
