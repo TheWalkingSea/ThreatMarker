@@ -268,10 +268,10 @@ export class TaintInterpreter {
          *     }
          * }
          *
-         * type Literal = StringLiteral | NumericLiteral | NullLiteral | BooleanLiteral | 
+         * type Literal = StringLiteral | NumericLiteral | NullLiteral | BooleanLiteral |
          *                RegExpLiteral | TemplateLiteral | BigIntLiteral | DecimalLiteral;
-         * 
-         * Note: DecimalLiteral not native JS; TemplateLiteral not implemented
+         *
+         * Note: DecimalLiteral not native JS
         */
         if (t.isLiteral(node)) {
             // Literals are constant, and therefore not tainted
@@ -294,24 +294,82 @@ export class TaintInterpreter {
                     isTainted: false
                 }
             }
-            // if (t.isTemplateLiteral(node)) {
-            //     let value = "";
-            //     let isTainted = false;
-            //     for (let i = 0; i < node.quasis.length; i++) {
-            //         value += node.quasis[i].value.raw;
-                    
-            //         const expr_tl = this.eval(node.expressions[i], ctx) as TaintedLiteral;
-            //         if (expr_tl.isTainted) {
-            //             isTainted = true;
-            //             value += "${" 
-            //         }
-            //         value += expr_tl;
-            //     }
-            //     return {
-            //         value: value,
-            //         isTainted: isTainted
-            //     }
-            // }
+            /**
+             * TemplateLiteral
+             * Template literals (template strings) allow embedded expressions.
+             * Example: `Hello ${name}!`
+             *
+             * Structure:
+             * - quasis: Array of TemplateElement (string parts between expressions)
+             * - expressions: Array of Expression (embedded ${...} expressions)
+             *
+             * quasis.length = expressions.length + 1
+             */
+            if (t.isTemplateLiteral(node)) {
+                let isTainted = false;
+                let evaluatedExpressions: TaintedLiteral[] = [];
+
+                // Evaluate all embedded expressions
+                for (let i = 0; i < node.expressions.length; i++) {
+                    const expr_tl = this.eval(node.expressions[i], ctx) as TaintedLiteral;
+                    evaluatedExpressions.push(expr_tl);
+                    if (expr_tl.isTainted) {
+                        isTainted = true;
+                    }
+                }
+
+                // If any expression is tainted, simplify what we can
+                if (isTainted) {
+                    // Build a new template literal with simplified expressions
+                    // Merge adjacent untainted expressions into the quasi strings
+                    let newQuasis: t.TemplateElement[] = [];
+                    let newExpressions: t.Expression[] = [];
+
+                    let currentQuasi = node.quasis[0].value.cooked || "";
+
+                    for (let i = 0; i < evaluatedExpressions.length; i++) {
+                        const expr = evaluatedExpressions[i];
+
+                        if (expr.isTainted) {
+                            // Add the current quasi and the tainted expression
+                            newQuasis.push(
+                                t.templateElement({ raw: currentQuasi, cooked: currentQuasi }, false)
+                            );
+                            newExpressions.push(get_repr(expr));
+                            currentQuasi = node.quasis[i + 1].value.cooked || "";
+                        } else {
+                            // Merge untainted expression value into the quasi string
+                            currentQuasi += String(expr.value);
+                            currentQuasi += node.quasis[i + 1].value.cooked || "";
+                        }
+                    }
+
+                    // Add the final quasi
+                    newQuasis.push(
+                        t.templateElement({ raw: currentQuasi, cooked: currentQuasi }, true)
+                    );
+
+                    return {
+                        node: t.templateLiteral(newQuasis, newExpressions),
+                        isTainted: true
+                    };
+                }
+
+                // All expressions are untainted, compute the string value
+                let value = "";
+                for (let i = 0; i < node.quasis.length; i++) {
+                    value += node.quasis[i].value.cooked;
+
+                    if (i < evaluatedExpressions.length) {
+                        value += String(evaluatedExpressions[i].value);
+                    }
+                }
+
+                return {
+                    value: value,
+                    isTainted: false
+                };
+            }
 
             return {
                 // @ts-ignore
