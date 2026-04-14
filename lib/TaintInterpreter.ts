@@ -285,6 +285,13 @@ export class TaintInterpreter {
          * Note: DecimalLiteral not native JS
         */
         if (t.isLiteral(node)) {
+            // Strip Babel's .extra which preserves original encoding (hex escapes,
+            // octal, etc). Without this, the generator outputs '\x48\x65\x6c\x6c\x6f'
+            // instead of 'Hello'. The .value field already has the decoded string.
+            if ('extra' in node) {
+                delete (node as any).extra;
+            }
+
             // Literals are constant, and therefore not tainted
 
             if (t.isNullLiteral(node)) {
@@ -1641,7 +1648,7 @@ export class TaintInterpreter {
             const func_decl = t.functionDeclaration(
                 name ? t.identifier(name) : null,
                 node.params,
-                body
+                body || t.blockStatement([])
             )
             return name ? self.append_ast(func_decl) : func_decl;
         }
@@ -2013,9 +2020,16 @@ export class TaintInterpreter {
                 result = safeRunnerCall(func, args, ctx.environment, thisValue);
             }
 
-            // Rebuild the call expression with simplified arguments
+            // Rebuild the call expression with simplified arguments.
+            // For FunctionExpression/ArrowFunctionExpression callees (IIFEs), use the
+            // simplified callee so the Phase A body with constant-folded expressions
+            // appears in the output. For other callees (identifiers, member expressions),
+            // use the original node to preserve the call structure.
+            const simplified_callee = (
+                t.isFunctionExpression(node.callee) || t.isArrowFunctionExpression(node.callee)
+            ) ? get_repr(callee_tl) : (node.callee as t.Expression);
             const simplified_call = t.callExpression(
-                node.callee,
+                simplified_callee,
                 args.map((arg) => get_repr(arg))
             );
 
@@ -3157,19 +3171,48 @@ export class TaintInterpreter {
         // - Need to implement SpreadElement
         if (t.isArrayExpression(node)) {
             let element_list: Array<TaintedLiteral> = [];
+            let has_tainted = false;
             for (const element of node.elements) {
-                element_list.push(
-                    this.eval_as_stmt((element as t.Expression), ctx) as TaintedLiteral
-                );
+                const el = this.eval_as_stmt((element as t.Expression), ctx) as TaintedLiteral;
+                element_list.push(el);
+                if (el.isTainted) has_tainted = true;
             }
 
             const array_expr = t.arrayExpression(
                 element_list.map((x) => get_repr(x))
             )
 
+            // Store TaintedLiteral[] for member access (arr[0] returns TaintedLiteral).
+            // But ALSO store a plain JS array so arithmetic coercion works correctly
+            // (e.g., [1] + [0] = "10", not "[object Object][object Object]").
+            // The plain array is used by BinaryExpression/UnaryExpression operators.
+            const value = element_list;
+
+            // Attach a valueOf/toString that unwraps to plain values for JS coercion
+            Object.defineProperty(value, Symbol.toPrimitive, {
+                value: function(hint: string) {
+                    const plain = element_list.map(el => el.value);
+                    if (hint === 'number') return Number(plain);
+                    return String(plain);
+                },
+                enumerable: false
+            });
+            Object.defineProperty(value, 'toString', {
+                value: function() {
+                    return element_list.map(el => el.value === undefined ? '' : String(el.value)).join(',');
+                },
+                enumerable: false
+            });
+            Object.defineProperty(value, 'join', {
+                value: function(sep: string = ',') {
+                    return element_list.map(el => el.value === undefined ? '' : String(el.value)).join(sep);
+                },
+                enumerable: false
+            });
+
             return {
-                // node: array_expr,
-                value: element_list,
+                node: has_tainted ? array_expr : undefined,
+                value: value,
                 isTainted: false
             }
         }

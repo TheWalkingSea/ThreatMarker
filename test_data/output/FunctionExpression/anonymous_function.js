@@ -47,7 +47,7 @@ var outer = ((function() {
     var inner = function() {
         return 99;
     };
-    return inner();
+    return inner(), 99;
 })(), 99);
 
 99;
