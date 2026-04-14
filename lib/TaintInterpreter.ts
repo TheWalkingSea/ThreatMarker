@@ -2769,14 +2769,15 @@ export class TaintInterpreter {
                     const newbody = this.eval(node.body, exec_ctx) as t.Statement;
                     this.return_stmt_flag = initial_return_stmt_flag;
 
+                    // Pop context before convergence check to avoid callstack leak on break
+                    this.safe_pop_context(exec_ctx);
+
                     // Check idempotency
                     // @ts-ignore
                     if (body && t.isNodesEquivalent(body, newbody)) {
                         break;
                     }
                     body = newbody;
-
-                    this.safe_pop_context(exec_ctx);
                 }
 
                 const for_of_stmt = t.forOfStatement(
@@ -2895,14 +2896,15 @@ export class TaintInterpreter {
                     const newbody = this.eval(node.body, exec_ctx) as t.Statement;
                     this.return_stmt_flag = initial_return_stmt_flag;
 
+                    // Pop context before convergence check to avoid callstack leak on break
+                    this.safe_pop_context(exec_ctx);
+
                     // Check idempotency
                     // @ts-ignore
                     if (body && t.isNodesEquivalent(body, newbody)) {
                         break;
                     }
                     body = newbody;
-
-                    this.safe_pop_context(exec_ctx);
                 }
 
                 const for_in_stmt = t.forInStatement(
@@ -3596,10 +3598,10 @@ export class TaintInterpreter {
                 this.safe_pop_context(exec_ctx_1);
             }
 
-            if (has_tainted_case) {
-                // We can cut off any items before the tainted case
-                node.cases.splice(0, tainted_index);
-            }
+            // Create a view of cases to evaluate (without mutating the input AST)
+            const cases_to_evaluate = has_tainted_case
+                ? node.cases.slice(tainted_index)
+                : node.cases;
 
             // Tainted SwitchStatement - check AFTER trying untainted
             if (discriminant_tl.isTainted || has_tainted_case) {
@@ -3609,8 +3611,8 @@ export class TaintInterpreter {
 
                 let initial_record: Map<string, TaintedLiteral> | null = new Map();
 
-                for (let i = 0; i < node.cases.length; i++) {
-                    const currcase = node.cases[i];
+                for (let i = 0; i < cases_to_evaluate.length; i++) {
+                    const currcase = cases_to_evaluate[i];
 
                     let case_test: t.Expression | null = null;
                     if (currcase.test !== null) {
