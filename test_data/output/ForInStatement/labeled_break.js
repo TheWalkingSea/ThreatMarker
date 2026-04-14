@@ -8,27 +8,34 @@ var obj2 = {
   y: 20,
   z: 30
 };
-
 var result = 0;
-
 outer: {
   {
+    k1 = "a";
     {
       {
+        k2 = "x";
         result++;
       }
       {
+        k2 = "y";
         result++;
       }
       {
+        k2 = "z";
         result++;
       }
     }
   }
   {
+    k1 = "b";
     {
       {
+        k2 = "x";
         result++;
+      }
+      {
+        k2 = "y";
       }
     }
   }

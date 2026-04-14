@@ -2901,25 +2901,36 @@ export class TaintInterpreter {
                     //  not indexing a TL
                     const iter_val = iteration_result.value as TaintedLiteral;
 
-                    // Assign loop variable
+                    // Assign loop variable and emit assignment to output AST
+                    let loop_var_assignment: t.ExpressionStatement | null = null;
                     if (t.isVariableDeclaration(node.left)) {
                         const id = (node.left.declarations[0].id as t.Identifier).name;
                         // With hoisting, the variable is already declared in parent scope
-                        // Just assign the value to it (don't create a local shadow)
                         ctx.environment.assign(id, iter_val);
+                        // Emit assignment so the variable is set in the output code
+                        loop_var_assignment = t.expressionStatement(
+                            t.assignmentExpression('=', t.identifier(id), get_repr(iter_val))
+                        );
                     } else {
                         // For LVal (bare identifier), use AssignmentExpression pattern
                         let assignment_value = get_repr(iter_val);
                         const assignment = t.assignmentExpression('=', node.left as t.LVal, assignment_value);
-                        // Evaluate assignment to bind variable, but don't add to AST
                         this.eval(assignment, exec_ctx_1);
+                        loop_var_assignment = t.expressionStatement(assignment);
                     }
 
                     // Evaluate body
                     const evaluated_block = this.eval_as_stmt(node.body, exec_ctx_1) as t.BlockStatement | undefined;
 
-                    // Only push non-empty blocks
-                    if (evaluated_block) {
+                    // Prepend loop variable assignment to the block
+                    if (evaluated_block && loop_var_assignment) {
+                        if (t.isBlockStatement(evaluated_block)) {
+                            evaluated_block.body.unshift(loop_var_assignment);
+                        }
+                        block_stmts.push(evaluated_block);
+                    } else if (loop_var_assignment) {
+                        block_stmts.push(t.blockStatement([loop_var_assignment]));
+                    } else if (evaluated_block) {
                         block_stmts.push(evaluated_block);
                     }
 
@@ -3028,27 +3039,33 @@ export class TaintInterpreter {
                 for (let i = 0; i < keys.length && !exec_ctx_1.environment.is_tainted(); i++) {
                     const key = keys[i];
 
-                    // Assign loop variable
+                    // Assign loop variable and emit assignment to output AST
+                    let loop_var_assignment: t.ExpressionStatement | null = null;
                     if (t.isVariableDeclaration(node.left)) {
                         const id = (node.left.declarations[0].id as t.Identifier).name;
-                        // With hoisting, the variable is already declared in parent scope
-                        // Just assign the value to it (don't create a local shadow)
-                        ctx.environment.assign(id, {
-                            value: key,
-                            isTainted: false
-                        });
+                        const key_tl = { value: key, isTainted: false } as TaintedLiteral;
+                        ctx.environment.assign(id, key_tl);
+                        loop_var_assignment = t.expressionStatement(
+                            t.assignmentExpression('=', t.identifier(id), t.stringLiteral(key))
+                        );
                     } else {
-                        // For LVal (bare identifier), use AssignmentExpression pattern
                         const assignment = t.assignmentExpression('=', node.left as t.LVal, t.stringLiteral(key));
-                        // Evaluate assignment to bind variable, but don't add to AST
                         this.eval(assignment, exec_ctx_1);
+                        loop_var_assignment = t.expressionStatement(assignment);
                     }
 
                     // Evaluate body
                     const evaluated_block = this.eval_as_stmt(node.body, exec_ctx_1) as t.BlockStatement | undefined;
 
-                    // Only push non-empty blocks
-                    if (evaluated_block) {
+                    // Prepend loop variable assignment to the block
+                    if (evaluated_block && loop_var_assignment) {
+                        if (t.isBlockStatement(evaluated_block)) {
+                            evaluated_block.body.unshift(loop_var_assignment);
+                        }
+                        block_stmts.push(evaluated_block);
+                    } else if (loop_var_assignment) {
+                        block_stmts.push(t.blockStatement([loop_var_assignment]));
+                    } else if (evaluated_block) {
                         block_stmts.push(evaluated_block);
                     }
 

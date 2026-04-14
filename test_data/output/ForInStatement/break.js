@@ -6,20 +6,21 @@ var obj = {
   e: 5
 };
 var count = 0;
-
 {
   {
+    key = "a";
     "a";
     count++;
   }
   {
+    key = "b";
     "b";
     count++;
   }
   {
+    key = "c";
     "c";
   }
 }
-
 obj;
 2;
