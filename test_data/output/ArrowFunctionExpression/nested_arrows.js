@@ -14,7 +14,7 @@ var result2 = (((x) => {
     var inner = (y) => x * y;
     return inner(3);
 })(7), 21);
-result2;
+21;
 
 // Multiple levels of nesting
 var makeAdder = (x) => {

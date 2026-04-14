@@ -77,6 +77,12 @@ export function Value(value: any): t.Literal | t.Expression {
         );
     } else if (typeof value === 'bigint') {
         return t.bigIntLiteral(value.toString());
+    } else if (typeof value === 'function') {
+        // Runner functions from FunctionExpression/ArrowFunctionExpression — these
+        // are internal closures that can't be serialized to AST literals. This case
+        // arises when a function returns another function and the result passes
+        // through get_repr() without a node attached. Return a placeholder identifier.
+        return t.identifier('Function');
     } else if (typeof value === 'object') {
         // Plain object with TaintedLiteral values — convert to ObjectExpression
         const properties: t.ObjectProperty[] = [];

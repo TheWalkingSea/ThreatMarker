@@ -9,6 +9,7 @@ var obj = {
 };
 
 var result1 = (obj.getValue(), 50);
+var result2 = obj.arrowGetValue();
 50;
 result2;
 
@@ -19,6 +20,6 @@ var regularFunc = function () {
   return inner();
 };
 
-var unboundFunc = regularFunc;
-var result2 = unboundFunc();
+var boundFunc = regularFunc;
+var result2 = boundFunc();
 result2;

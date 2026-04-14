@@ -1758,6 +1758,133 @@ export class TaintInterpreter {
         }
 
         /**
+         * ArrowFunctionExpression
+         * {
+         *     params: Array<Identifier | Pattern | RestElement>,
+         *     body: BlockStatement | Expression,
+         *     async: boolean,
+         *     expression: boolean
+         * }
+         *
+         * Key differences from FunctionExpression:
+         * - Lexical `this`: inherits `this` from the enclosing scope (not its own)
+         * - No `arguments` object: does not create its own `arguments`
+         * - Expression body: `(x) => x + 1` has body as Expression, not BlockStatement
+         * - Always anonymous (no `id` field)
+         */
+        if (t.isArrowFunctionExpression(node)) {
+            if (node.async) throw new NotImplementedException("Async ArrowFunctionExpression is not supported");
+
+            const params = (node.params as Array<t.Identifier>).map((param) => param.name);
+            const self = this;
+
+            // --- Phase B: Runner (for execution during analysis) ---
+            // Arrow functions are true closures: they capture BOTH `this` and the
+            // enclosing scope at definition time. Unlike regular functions whose
+            // runner uses the caller-provided parent_env, arrow function runners
+            // use the environment where the arrow was defined.
+            const captured_this = ctx.thisValue;
+            const captured_env = ctx.environment;
+
+            const runner = function(args: Array<TaintedLiteral>, _parent_env: Environment, _thisValue?: any) {
+                const activation_record: Map<string, TaintedLiteral> = new Map();
+                for (let i = 0; i < params.length; i++) {
+                    activation_record.set(params[i], args[i]);
+                }
+                // Arrow functions do NOT have their own `arguments` — they inherit
+                // from the enclosing function scope. We intentionally do NOT set
+                // `arguments` in the activation record so that resolution falls
+                // through to the parent environment.
+
+                // Hoist var declarations (only for block body)
+                if (t.isBlockStatement(node.body)) {
+                    const hoistedVars = self.collectHoistedVars(node.body.body);
+                    hoistedVars.forEach(varName => {
+                        if (!params.includes(varName)) {
+                            activation_record.set(varName, {
+                                value: undefined,
+                                isTainted: false
+                            });
+                        }
+                    });
+                }
+
+                // Use captured_env (lexical scope), not the caller-provided parent_env
+                const env = new Environment(activation_record, captured_env, false, false);
+                // Use captured_this (lexical), not the caller-provided thisValue
+                const exec_ctx = new ExecutionContext(captured_this, env, 'FunctionExpression');
+                self.callstack.push(exec_ctx);
+
+                self.returnValue = {
+                    value: null,
+                    isTainted: false
+                };
+
+                const initial_return_stmt_flag = self.return_stmt_flag;
+                self.return_stmt_flag = true;
+
+                if (t.isBlockStatement(node.body)) {
+                    // Block body: { return x; }
+                    self.eval(node.body, exec_ctx);
+                } else {
+                    // Expression body: (x) => x + 1
+                    // The expression's value IS the return value
+                    self.returnValue = self.eval(node.body, exec_ctx) as TaintedLiteral;
+                }
+
+                self.return_stmt_flag = initial_return_stmt_flag;
+                self.safe_pop_context(exec_ctx);
+
+                if (env.taint_parent_writes) {
+                    self.returnValue.isTainted = true;
+                }
+
+                return self.returnValue;
+            }
+
+            // --- Phase A: Simplification (for AST output) ---
+            const record: Map<string, TaintedLiteral> = new Map();
+            for (let param of params) {
+                record.set(param, {
+                    node: t.identifier(param),
+                    isTainted: true
+                });
+            }
+            // No `arguments` in the isolation record either — arrow functions
+            // don't have their own arguments object
+
+            const env = new Environment(record, null, false, false, true);
+            const exec_ctx = new ExecutionContext(undefined, env, 'FunctionExpression');
+            self.callstack.push(exec_ctx);
+
+            const initial_return_stmt_flag = self.return_stmt_flag;
+            self.return_stmt_flag = true;
+
+            let simplified_body: t.BlockStatement | t.Expression;
+            if (t.isBlockStatement(node.body)) {
+                simplified_body = self.eval(node.body, exec_ctx) as t.BlockStatement;
+            } else {
+                // Expression body — simplify the expression
+                const expr_result = self.eval(node.body, exec_ctx) as TaintedLiteral;
+                simplified_body = get_repr(expr_result);
+            }
+
+            self.return_stmt_flag = initial_return_stmt_flag;
+            self.safe_pop_context(exec_ctx);
+
+            const arrow_expr = t.arrowFunctionExpression(
+                node.params,
+                simplified_body
+            );
+
+            return {
+                node: arrow_expr,
+                value: runner,
+                isTainted: false
+            };
+        }
+
+        /**
          * {
          *     callee: Expression | Super | V8IntrinsicIdentifier,
          *     arguments: Array<Expression | SpreadElement | ArgumentPlaceholder>,
@@ -1888,6 +2015,17 @@ export class TaintInterpreter {
 
             // Return as sequence expression if untainted
             if (!result.isTainted) {
+                // If the return value is a function (e.g., curried arrow returning
+                // another arrow), use the call expression as the node directly — we
+                // can't serialize a JS function to a literal AST node.
+                if (typeof result.value === 'function') {
+                    return {
+                        node: simplified_call,
+                        value: result.value,
+                        isTainted: false
+                    };
+                }
+
                 const seq_expr = t.sequenceExpression([
                     simplified_call,
                     // Do not use get_repr since we do not want the
