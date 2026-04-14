@@ -77,6 +77,21 @@ export function Value(value: any): t.Literal | t.Expression {
         );
     } else if (typeof value === 'bigint') {
         return t.bigIntLiteral(value.toString());
+    } else if (typeof value === 'object') {
+        // Plain object with TaintedLiteral values — convert to ObjectExpression
+        const properties: t.ObjectProperty[] = [];
+        for (const [key, val] of Object.entries(value)) {
+            const tl = val as TaintedLiteral;
+            properties.push(
+                t.objectProperty(
+                    t.isValidIdentifier(key) ? t.identifier(key) : t.stringLiteral(key),
+                    get_repr(tl),
+                    false,
+                    false
+                )
+            );
+        }
+        return t.objectExpression(properties);
     } else {
         console.debug(value);
         console.debug(typeof value);
