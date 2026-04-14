@@ -2267,6 +2267,33 @@ export class TaintInterpreter {
 
                 // Restore broken state by reverting callstack
                 this.callstack = before_finalizer;
+
+                // Execute the finally block's side effects against the REAL parent
+                // environment. The finally block is guaranteed to run in JavaScript,
+                // so its variable assignments are deterministic, not conditional.
+                // Without this, writes get intercepted by taint wrappers from
+                // containing loops/branches and the values are lost.
+                // We walk UP the environment chain to find the first non-tainted
+                // environment and apply the writes there.
+                let target_env = ctx.environment;
+                while (target_env.taint_parent_writes && target_env.getParent()) {
+                    target_env = target_env.getParent() as Environment;
+                }
+
+                // Re-evaluate the finalizer body for side effects in the real scope.
+                // We do this separately from the AST simplification above because
+                // the AST pass may run in tainted isolation, but the side effects
+                // must reach the actual parent scope.
+                const side_effect_env = new Environment(new Map(), target_env, false, false);
+                const side_effect_ctx = new ExecutionContext(ctx.thisValue, side_effect_env, 'TryStatement');
+                this.callstack.push(side_effect_ctx);
+
+                const saved_flag = this.return_stmt_flag;
+                this.return_stmt_flag = true;
+                this.eval(node.finalizer, side_effect_ctx);
+                this.return_stmt_flag = saved_flag;
+
+                this.safe_pop_context(side_effect_ctx);
             }
 
 
@@ -2395,12 +2422,17 @@ export class TaintInterpreter {
                 }
             } else { // Tainted Environment
                 // Since we are in a tainted environment:
-                // 1. Break out of contexts until out of environment
-                // 2. Set outer context to tainted -> taint_parent_writes = true
+                // 1. Break out of contexts until out of tainted environment
+                // 2. Taint the target AND all intermediate loop/label contexts
+                //    (so nested loops stop unrolling and preserve their structure)
                 // 3. Add break statement
                 while (!(this.callstack.pop() as ExecutionContext).environment.is_tainted());
 
-                break_exec_ctx.environment.taint_parent_writes = true; // Taint the environment just before this
+                // Taint all contexts from current position up to (and including) the target
+                for (let i = this.callstack.length - 1; i >= 0; i--) {
+                    this.callstack[i].environment.taint_parent_writes = true;
+                    if (this.callstack[i] === break_exec_ctx) break;
+                }
 
                 const break_stmt = t.breakStatement(
                     label ? t.identifier(label) : null
