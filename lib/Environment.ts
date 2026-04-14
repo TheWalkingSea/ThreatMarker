@@ -145,7 +145,7 @@ export class Environment {
         }
 
         if (this.parent) {
-            return this.is_tainted() || this.parent.is_tainted_environment();
+            return this.is_tainted() || this.parent.is_tainted_environment(limit);
         }
 
         // If no parent, just return taint_parent_writes
