@@ -13,6 +13,12 @@ import generate from "@babel/generator";
 // tainted control flow in real-world obfuscated scripts).
 const MAX_IDEMPOTENCY_ITERATIONS = 10;
 
+// Maximum iterations for untainted loop unrolling. Prevents infinite loops when
+// untainted `while(true)` contains control flow (break/return) that gets swallowed
+// by a surrounding TryStatement's tainted isolation. When hit, the loop falls through
+// to tainted handling which preserves the loop structure.
+const MAX_UNROLL_ITERATIONS = 100;
+
 export class TaintInterpreter {
     callstack: Array<ExecutionContext>;
     ast: Array<t.Node>;
@@ -2477,7 +2483,7 @@ export class TaintInterpreter {
             const exec_ctx_1 = new ExecutionContext(undefined, env_1, 'WhileStatement');
             this.callstack.push(exec_ctx_1);
 
-            while (!test.isTainted && !exec_ctx_1.environment.is_tainted() && test.value) { // Quit if test is taint or test is False
+            for (let _unroll = 0; !test.isTainted && !exec_ctx_1.environment.is_tainted() && test.value && _unroll < MAX_UNROLL_ITERATIONS; _unroll++) {
 
                 // Evaluate Block
                 const evaluated_block = this.eval_as_stmt(node.body, exec_ctx_1) as t.BlockStatement | undefined;
@@ -2577,6 +2583,7 @@ export class TaintInterpreter {
 
             // Execute body at least once
             let test: TaintedLiteral = { value: true, isTainted: false }; // Initialize for do-while, will be overwritten
+            let _unroll_do = 0;
             do {
                 // Evaluate Block
                 const evaluated_block = this.eval_as_stmt(node.body, exec_ctx_1) as t.BlockStatement | undefined;
@@ -2599,7 +2606,7 @@ export class TaintInterpreter {
                 }
 
                 test = this.eval(node.test, ctx) as TaintedLiteral; // Evaluate test after body
-            } while (!test.isTainted && !exec_ctx_1.environment.is_tainted() && test.value);
+            } while (!test.isTainted && !exec_ctx_1.environment.is_tainted() && test.value && ++_unroll_do < MAX_UNROLL_ITERATIONS);
 
             this.safe_pop_context(exec_ctx_1);
 
@@ -2697,7 +2704,7 @@ export class TaintInterpreter {
                 test = this.eval(node.test, exec_ctx_1) as TaintedLiteral;
             }
 
-            while (!test.isTainted && !exec_ctx_1.environment.is_tainted() && test.value) {
+            for (let _unroll_for = 0; !test.isTainted && !exec_ctx_1.environment.is_tainted() && test.value && _unroll_for < MAX_UNROLL_ITERATIONS; _unroll_for++) {
 
                 // Evaluate Block
                 let evaluated_block = this.eval_as_stmt(node.body, exec_ctx_1) as t.BlockStatement | undefined;
