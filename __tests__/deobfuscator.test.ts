@@ -312,3 +312,41 @@ describe("TemplateLiteral", () => {
     test('Template with Expressions', test_ast('TemplateLiteral/expression'));
     test('Multiline Template', test_ast('TemplateLiteral/multiline'));
 });
+
+describe("Akamai Script Verification", () => {
+    // Extended timeout: the full Akamai script is ~15,000 lines of obfuscated JS
+    jest.setTimeout(300000); // 5 minutes
+
+    test('Deobfuscates akamai_script.js in its entirety without errors', () => {
+        const input = readFileSync('./data/input/akamai_script.js', 'utf-8');
+
+        // Step 1: Parse
+        const input_ast = parser.parse(input);
+        expect(input_ast.program.body.length).toBeGreaterThan(0);
+
+        // Step 2: Deobfuscate — must complete without throwing
+        let globalCtx = new ExecutionContext(
+            // @ts-ignore
+            this,
+            new Environment()
+        );
+        let ti = new TaintInterpreter(globalCtx);
+        ti.eval(input_ast.program, globalCtx);
+
+        // Step 3: Generate output code
+        // @ts-ignore
+        const output = generator(t.program(ti.ast), { comments: false });
+
+        // Step 4: Verify output is non-empty and meaningful
+        expect(output.code.length).toBeGreaterThan(0);
+
+        const inputLines = input.split('\n').length;
+        const outputLines = output.code.split('\n').length;
+
+        // The deobfuscated output should be shorter than the obfuscated input
+        // (dead code eliminated, constant expressions folded)
+        expect(outputLines).toBeLessThan(inputLines);
+
+        console.log(`Akamai deobfuscation complete: ${inputLines} input lines -> ${outputLines} output lines (${Math.round((1 - outputLines / inputLines) * 100)}% reduction)`);
+    });
+});

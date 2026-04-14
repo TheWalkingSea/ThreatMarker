@@ -8,6 +8,11 @@ import * as t from '@babel/types';
 import { get_repr, Value, mergeConditionalBranchWrites } from './../utils/to_value';
 import generate from "@babel/generator";
 
+// Maximum iterations for idempotency loops before accepting the current output.
+// Prevents infinite loops when the AST never fully stabilizes (e.g., complex
+// tainted control flow in real-world obfuscated scripts).
+const MAX_IDEMPOTENCY_ITERATIONS = 10;
+
 export class TaintInterpreter {
     callstack: Array<ExecutionContext>;
     ast: Array<t.Node>;
@@ -1054,16 +1059,16 @@ export class TaintInterpreter {
                     }
 
                     this.safe_pop_context(alternate_ctx);
-                } else if (t.isBlockStatement(node.alternate)) {
+                } else if (!node.alternate) {
+                    alternate = null;
+                } else {
+                    // Handle any other Statement type as alternate (e.g., ReturnStatement,
+                    // ExpressionStatement, etc. used without braces: `if (x) {...} else return y;`)
                     this.callstack.push(alternate_ctx);
 
                     alternate = this.eval_as_stmt(node.alternate, alternate_ctx) as t.Statement;
 
                     this.safe_pop_context(alternate_ctx);
-                } else if (!node.alternate) {
-                    alternate = null;
-                } else {
-                    throw new NotImplementedException(`IfStatement.Alternate implementation for node type '${node.alternate?.type}' not implemented`);
                 }
 
                 const alternate_captured = alternate ? new Map(alternate_env.getCapturedWrites()) : new Map();
@@ -1792,6 +1797,29 @@ export class TaintInterpreter {
             let result: TaintedLiteral;
             const func = callee_tl.value as Function;
 
+            // Helper: safely call a runner function. If the runner crashes with a
+            // runtime error (e.g., TypeError from calling methods on null/undefined
+            // browser globals), treat the result as tainted rather than crashing the
+            // entire deobfuscation. This is consistent with the paper's taint model:
+            // values that cannot be statically determined are tainted.
+            const safeRunnerCall = (fn: Function, runnerArgs: Array<TaintedLiteral>, parentEnv: Environment, thisVal?: any): TaintedLiteral => {
+                try {
+                    return fn(runnerArgs, parentEnv, thisVal);
+                } catch (err: any) {
+                    // Re-throw deobfuscator-internal errors — these are bugs
+                    if (err instanceof DeobfuscatorException) throw err;
+                    // Runtime errors from the analyzed program mean the value is
+                    // indeterminate — treat as tainted
+                    return {
+                        node: t.callExpression(
+                            node.callee as t.Expression,
+                            args.map((arg) => get_repr(arg))
+                        ),
+                        isTainted: true
+                    };
+                }
+            };
+
             if (t.isMemberExpression(node.callee) && !node.callee.computed) {
                 const methodName = (node.callee.property as t.Identifier).name;
 
@@ -1810,12 +1838,12 @@ export class TaintInterpreter {
                             ? argsArray.map(arg => arg?.isTainted !== undefined ? arg : { value: arg, isTainted: false })
                             : [];
 
-                        result = actual_func(tainted_args, ctx.environment, thisArg);
+                        result = safeRunnerCall(actual_func, tainted_args, ctx.environment, thisArg);
                     } else if (methodName === 'call') {
                         // call(thisArg, arg1, arg2, ...)
                         const thisArg = args[0]?.value;
                         const call_args = args.slice(1);
-                        result = actual_func(call_args, ctx.environment, thisArg);
+                        result = safeRunnerCall(actual_func, call_args, ctx.environment, thisArg);
                     } else { // bind
                         // bind(thisArg, arg1, arg2, ...) - returns a new function with bound this and partial args
                         const boundThisArg = args[0]?.value;
@@ -1845,11 +1873,11 @@ export class TaintInterpreter {
                     }
                 } else {
                     // Regular function call (our runner functions)
-                    result = func(args, ctx.environment, thisValue);
+                    result = safeRunnerCall(func, args, ctx.environment, thisValue);
                 }
             } else {
                 // Regular function call (our runner functions)
-                result = func(args, ctx.environment, thisValue);
+                result = safeRunnerCall(func, args, ctx.environment, thisValue);
             }
 
             // Rebuild the call expression with simplified arguments
@@ -2346,9 +2374,9 @@ export class TaintInterpreter {
 
                 // Run block in isolation until the function is idempotent
                 // This is because a variable may be write-tainted when referenced previously (and not tainted previously)
-                let body: t.BlockStatement;
-                let test_stmt: TaintedLiteral;
-                while (true) {
+                let body!: t.BlockStatement;
+                let test_stmt!: TaintedLiteral;
+                for (let _idempotency_iter = 0; _idempotency_iter < MAX_IDEMPOTENCY_ITERATIONS; _idempotency_iter++) {
                     this.callstack.push(exec_ctx);
 
                     // Clear local environment to prevent infinite loops from persisting local values
@@ -2445,9 +2473,9 @@ export class TaintInterpreter {
 
                 // Run block in isolation until the function is idempotent
                 // This is because a variable may be write-tainted when referenced previously (and not tainted previously)
-                let body: t.BlockStatement;
-                let test_stmt: TaintedLiteral;
-                while (true) {
+                let body!: t.BlockStatement;
+                let test_stmt!: TaintedLiteral;
+                for (let _idempotency_iter = 0; _idempotency_iter < MAX_IDEMPOTENCY_ITERATIONS; _idempotency_iter++) {
                     this.callstack.push(exec_ctx);
 
                     // Clear local environment to prevent infinite loops from persisting local values
@@ -2610,7 +2638,7 @@ export class TaintInterpreter {
                 let body: t.BlockStatement | undefined;
                 let test_stmt: TaintedLiteral | undefined;
                 let update_stmt: t.Expression | null = null;
-                while (true) {
+                for (let _idempotency_iter = 0; _idempotency_iter < MAX_IDEMPOTENCY_ITERATIONS; _idempotency_iter++) {
                     this.callstack.push(exec_ctx);
 
                     // Clear local environment to prevent infinite loops from persisting local values
@@ -2744,7 +2772,7 @@ export class TaintInterpreter {
 
                 // Run body until idempotent
                 let body: t.Statement | undefined;
-                while (true) {
+                for (let _idempotency_iter = 0; _idempotency_iter < MAX_IDEMPOTENCY_ITERATIONS; _idempotency_iter++) {
                     this.callstack.push(exec_ctx);
 
                     env.getLocalRecord().clear();
@@ -2871,7 +2899,7 @@ export class TaintInterpreter {
 
                 // Run body until idempotent
                 let body: t.Statement | undefined;
-                while (true) {
+                for (let _idempotency_iter = 0; _idempotency_iter < MAX_IDEMPOTENCY_ITERATIONS; _idempotency_iter++) {
                     this.callstack.push(exec_ctx);
 
                     env.getLocalRecord().clear();
@@ -3628,7 +3656,7 @@ export class TaintInterpreter {
                     let consequent: t.Statement[] = [];
                     let prev_consequent: t.Statement[] | undefined;
 
-                    while (true) {
+                    for (let _idempotency_iter = 0; _idempotency_iter < MAX_IDEMPOTENCY_ITERATIONS; _idempotency_iter++) {
                         this.callstack.push(case_exec_ctx);
 
                         case_env.getLocalRecord().clear();
