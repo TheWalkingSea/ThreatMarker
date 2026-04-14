@@ -1108,7 +1108,7 @@ export class TaintInterpreter {
                 return this.append_ast(
                     t.ifStatement(
                         get_repr(test),
-                        consequent,
+                        consequent || t.blockStatement([]),
                         alternate
                     )
                 )
@@ -1753,7 +1753,7 @@ export class TaintInterpreter {
             const func_expr = t.functionExpression(
                 name ? t.identifier(name) : null,
                 node.params,
-                body
+                body || t.blockStatement([])
             );
 
             return {
